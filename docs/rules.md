@@ -70,7 +70,7 @@ Every coding agent working in this repo must follow these rules. If a task would
 - Never commit `.env`, `data/`, secrets, large binaries, model weights or cloned repos.
 - Make small, focused commits with clear messages.
 - Follow [git-workflow.md](git-workflow.md): `type/short-description` branches, Conventional Commits, one concern per PR, squash and merge.
-- **Never run git or GitHub commands yourself** (`git`, `gh`: commit, push, pull, branch, merge, PR, etc.). Write out the exact commands and let Akshat run them. This covers the agent's own actions, not app code that clones submitted repos.
+- **Never run `git commit` or `git push` yourself** (D33). Write out the exact commands and let Akshat run them. Other git commands (status, log, diff, fetch, add, switch) may be run by the agent. This covers the agent's own actions, not app code that clones submitted repos.
 
 ## 11. Tracking tasks
 - Work from [task.md](task.md), one phase at a time, in order (AI first).
