@@ -15,7 +15,8 @@ How to add an entry:
 | ID | Date | Decision | Options / reason | By |
 |----|------|----------|------------------|----|
 | D1 | 2026-12-01 | Claude doesn't make design decisions. Every unmade choice is listed with options and tradeoffs for Akshat to pick. | Keeps Akshat in control of the design. | Akshat |
-| D2 | not recorded | Coding agents never run `git` or `gh`. They write the exact commands and Akshat runs them. | Akshat is learning Git through the project and owns the repo history. | Akshat |
+| D2 | not recorded | Coding agents never run `git` or `gh`. They write the exact commands and Akshat runs them. **Superseded by D33.** | Akshat is learning Git through the project and owns the repo history. | Akshat |
+| D33 | 2026-12-05 | Coding agents may run git commands themselves, **except `commit` and `push`**, which Akshat always runs. | Replaces D2. Saves round trips on read-only and staging commands (status, log, fetch, add), while Akshat still controls what enters the history and what leaves the machine. | Akshat |
 | D3 | 2026-12-04 | Keep this file, `docs/decision.md`, as the log of every decision. Agents update it automatically. | Decisions were scattered across project.md and task.md. | Akshat |
 | D26 | 2026-12-04 | Branch names follow `type/short-description` (feat, fix, docs, chore, refactor, test). Commits follow Conventional Commits. See [git-workflow.md](git-workflow.md). | Other options: `type/area/desc` and `type/issue-id-desc`. This is the most common style, and it matches the commit types. | Akshat |
 | D27 | 2026-12-04 | One concern per branch and PR. Docs and code go in separate PRs. | Other option: one PR per phase (large, mixed, hard to review). Small PRs are easier to review and to revert. | Akshat |
