@@ -23,7 +23,20 @@ How Akshat and Anshika work together. The decisions behind it are D26–D28 in [
 - **One concern per branch and PR.** Keep docs and code in separate PRs, and keep each PR small enough to review in one sitting.
 
 ## Commits
-- Use Conventional Commits: `type(scope): summary`, in the imperative mood, under ~72 characters. Examples: `docs(ai): record phase 0 decisions` and `chore(ai): add uv workspace`.
+- Use [Conventional Commits](https://www.conventionalcommits.org):
+  ```
+  <type>(<scope>): <summary>
+
+  <body: what changed and why, wrapped at 72 chars>
+
+  <footer: BREAKING CHANGE: ..., Refs #<issue>>
+  ```
+  - **type**: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build` (dependencies, tooling), `ci`, `chore`.
+  - **scope**: the area touched: `ai`, `gateway`, `agents`, `backend`, `frontend`, `contracts`, `docs`, `infra`.
+  - **summary**: imperative mood ("add", not "added"), lowercase, no trailing period, at most 72 characters.
+  - **body**: optional for trivial changes. Required when adding a dependency (say why, rules.md §5).
+  - **breaking changes**: add `!` after the scope (`feat(contracts)!: ...`) and a `BREAKING CHANGE:` footer.
+  - Examples: `docs(ai): record phase 0 decisions`, `chore(ai): add uv workspace`.
 - Keep each commit small and focused. Never commit `.env`, `data/`, secrets or large binaries (rules.md §10).
 
 ## The cycle for every task
