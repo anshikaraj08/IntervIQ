@@ -36,6 +36,7 @@ How Akshat and Anshika work together. The decisions behind it are D26–D28 in [
   - **summary**: imperative mood ("add", not "added"), lowercase, no trailing period, at most 72 characters.
   - **body**: optional for trivial changes. Required when adding a dependency (say why, rules.md §5).
   - **breaking changes**: add `!` after the scope (`feat(contracts)!: ...`) and a `BREAKING CHANGE:` footer.
+  - **no AI co-author lines**: never add `Co-Authored-By: Claude ...` (or any AI tool) to a commit or PR. GitHub would list the AI as a contributor (D40).
   - Examples: `docs(ai): record phase 0 decisions`, `chore(ai): add uv workspace`.
 - Keep each commit small and focused. Never commit `.env`, `data/`, secrets or large binaries (rules.md §10).
 
