@@ -109,12 +109,12 @@ Rules:
 - **Models run on `ANSHIKA` (decided 1 Dec 2026).** Neither machine has a usable GPU, and `ANSHIKA` already has the toolchain. Expect CPU speeds: a 7–8B model generates ~4–8 tokens/s and needs ~40–100 s to read a 2k-token prompt, too slow for live turns. Embeddings, STT and TTS are fine on CPU. Which roles move to Groq is still part of the Groq details below.
 
 ## Decisions of 4 Dec 2026
-The full log is in [decision.md](decision.md). In short: **no local LLM**, so every LLM role uses Groq `openai/gpt-oss-120b` (D17, D18). There are two Groq keys (A: Interviewer; B: Planner, Evaluator and Report) (D19). On a daily-limit 429 a role falls back to a smaller Groq model (D20). Answers are scored once at the end (D21). The embedder is `bge-small-en-v1.5` (D22). Provider, model, params and key are set per role in `models.yaml` (D23). The Submit page shows a note that code is sent to Groq (D24).
+The full log is in [decision.md](decision.md). In short: **no local LLM**, so every LLM role uses Groq `openai/gpt-oss-120b` (D17, D18). All roles share one Groq key, `GROQ_API_KEY` (D38, replacing the two keys of D19). On a daily-limit 429 a role falls back to a smaller Groq model (D20). Answers are scored once at the end (D21). The embedder is `bge-small-en-v1.5` (D22). Provider, model, params and key are set per role in `models.yaml` (D23). The Submit page shows a note that code is sent to Groq (D24).
 On 5 Dec 2026: Groq gets its own adapter on the official `groq` SDK (D32), and the Python dev tools are ruff and pytest, shared at the `ai/` root (D30, D31).
+On 6 Dec 2026: the gateway's HTTP server is FastAPI + uvicorn (D34). The token budget counts tokens with tiktoken and corrects itself from Groq's rate-limit headers (D35). The daily-limit fallback model is `openai/gpt-oss-20b` (D36). Queuing evaluator calls during a daily limit moves to AI Phase 6 (D37). Every role uses `gpt-oss-120b`. After the benchmark, the interviewer is capped at 512 completion tokens and the report uses low reasoning (D39).
 The LLM part of the model-runtimes layer above is no longer used. The GPU scheduler and the hardware profile may not be needed: check before AI Phase 8.
 
 ## Still open
-- Which smaller Groq model is the daily-limit fallback (D20)
 - Where `contracts-py` goes inside the `ai/` workspace (D29), for example `ai/contracts-py`. Needed by AI Phase 6
 - Who chooses "follow up, next topic or end" during the interview, now that scoring happens at the end (D21): the Interviewer itself, or a light per-turn check
 - LangGraph checkpoint store (Redis or SQL)
