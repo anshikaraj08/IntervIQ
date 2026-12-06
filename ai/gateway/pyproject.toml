@@ -3,7 +3,24 @@ name = "gateway"
 version = "0.1.0"
 description = "IntervIQ Model Gateway: one interface to every model provider."
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "fastapi>=0.165.2",
+    "groq>=1.7.0",
+    "pyyaml>=6.0.4",
+    "sentence-transformers>=6.3.0",
+    "tiktoken>=0.14.0",
+    "torch>=2.15.0",
+    "uvicorn>=0.55.0",
+]
+
+# CPU-only PyTorch (D15): the default build bundles CUDA, which ANSHIKA can't use.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14.0"]

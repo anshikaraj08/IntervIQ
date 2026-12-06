@@ -22,31 +22,32 @@ Until the backend exists, every AI phase is run and tested through small dev scr
 - [x] **Decide:** local LLM runtime: **none**, no local LLM. Every LLM role uses Groq (D17)
 - [x] **Decide:** the Groq details: all LLM roles (D17), per role (D23), smaller Groq model on the daily limit (D20), note that code leaves the machine (D24), own Groq adapter (D32)
 - [x] **Decide:** Groq LLM model: `openai/gpt-oss-120b` (D18)
-- [x] **Decide:** Groq keys: two keys. Key A: Interviewer. Key B: Planner, Evaluator and Report (D19)
+- [x] **Decide:** Groq keys: one key, `GROQ_API_KEY`, for every role (D38, replaces the two keys of D19)
 - [x] **Decide:** scoring: once at the end of the interview (D21)
 - [x] **Decide:** local fallback LLM: dropped. A smaller Groq model is the fallback instead (D20)
 - [x] **Decide:** embedding model: `bge-small-en-v1.5` (D22)
 - [x] Install uv. Set up the Python uv workspace with `ai/gateway` and `ai/agents` as members. The workspace root is `ai/` (D29)
-- [x] Create `.env.example` (the two Groq keys; later phases add their own settings) and `.gitignore` (ignores `.env`, `data/`, key and certificate files, `.venv/` and Python caches)
+- [x] Create `.env.example` (the Groq key; later phases add their own settings) and `.gitignore` (ignores `.env`, `data/`, key and certificate files, `.venv/` and Python caches)
 - [x] Add lint, format and test tooling for both Python packages: ruff and pytest, in one `dev` group with shared config at the `ai/` root (D30, D31)
 - **Done when:** both packages install with uv, and an empty test suite runs.
 
-### AI Phase 1: Model Gateway core (LLM and embeddings)
-- [ ] Write the unified interface: `chat()`, `stream()`, `embed()`, `transcribe()`, `speak()`, `health()`
-- [ ] Write the model registry, which loads `models.yaml` and maps each role (interviewer, evaluator, planner, embedder, stt, tts) to a provider, model and params
-- [ ] Write the Groq adapter (chat and stream), its own adapter on the `groq` SDK (D32). Each role reads its key from the env var named in `models.yaml`
-- [ ] Write the embedding adapter with sentence-transformers (CPU-only PyTorch; load the model once, encode in batches, never `trust_remote_code`)
-- [ ] Add per-role params in `models.yaml`: `max_tokens`, `reasoning_effort`, and the name of the env var holding the role's API key (never the key itself)
-- [ ] Add a token budget per API key and model: count tokens before sending and hold calls that would break the tokens-per-minute limit
-- [ ] Retry on Groq 429 using the `retry-after` header (per-minute limit), with a capped number of retries
-- [ ] **Decide:** the smaller Groq fallback model (D20)
-- [ ] Add the fallback: on a daily-limit 429, switch the role to the smaller Groq fallback model, and report "fallback mode" in the response
-- [ ] Queue evaluator calls made in fallback mode and run them on the main model once the limit resets
-- [ ] Add a structured-JSON helper: request a fixed shape, validate it, and ask once more if it doesn't match
-- [ ] Add an HTTP server for the gateway (`server.py`) with a health endpoint
-- [ ] **Decide:** the model for each role (needs the model benchmark below)
-- [ ] Model benchmark: test the candidate Groq models for quality and token use, and the embedder for speed on `ANSHIKA`
-- [ ] Add tests: the registry, the Groq and embedding adapters (against a stub server), the JSON retry, the token budget, the 429 retry and the fallback switch
+### AI Phase 1: Model Gateway core (LLM and embeddings) ✅ (2026-12-06)
+- [x] Write the unified interface: `chat()`, `stream()`, `chat_json()`, `embed()`, `health()` (`gateway/core.py`). `transcribe()` and `speak()` are added with their adapters in AI Phase 7, so there are no empty stubs now
+- [x] Write the model registry, which loads `models.yaml` and maps each role (interviewer, planner, evaluator, report, embedder) to a provider, model and params (`gateway/registry.py`). STT and TTS roles come in AI Phase 7
+- [x] Write the Groq adapter (chat and stream), its own adapter on the `groq` SDK (D32). Each role reads its key from the env var named in `models.yaml`
+- [x] Write the embedding adapter with sentence-transformers (CPU-only PyTorch; load the model once, encode in batches, never `trust_remote_code`)
+- [x] Add per-role params in `models.yaml`: `max_completion_tokens`, `reasoning_effort`, and the name of the env var holding the role's API key (never the key itself)
+- [x] Add a token budget per API key and model: count tokens before sending and hold calls that would break the tokens-per-minute limit
+- [x] Retry on Groq 429 using the `retry-after` header (per-minute limit), with a capped number of retries. The `groq` SDK does this itself; `max_retries` is set in `models.yaml`
+- [x] **Decide:** the smaller Groq fallback model: `openai/gpt-oss-20b` (D36)
+- [x] **Decide:** HTTP server: FastAPI + uvicorn (D34). Token counting: tiktoken (D35)
+- [x] Add the fallback: on a daily-limit 429, switch the role to the smaller Groq fallback model, and report "fallback mode" in the response (`fallback: true`)
+- Queuing evaluator calls during a daily limit moved to AI Phase 6 (D37)
+- [x] Add a structured-JSON helper: request a fixed shape, validate it, and ask once more if it doesn't match
+- [x] Add an HTTP server for the gateway (`server.py`) with a health endpoint
+- [x] **Decide:** the model for each role: `gpt-oss-120b` for all, interviewer capped at 512 tokens, report on low reasoning (D39)
+- [x] Model benchmark: test the candidate Groq models for quality and token use, and the embedder for speed on `ANSHIKA` (`gateway/scripts/benchmark.py`)
+- [x] Add tests: the registry, the Groq and embedding adapters (against a stub server), the JSON retry, the token budget, the 429 retry and the fallback switch
 - **Done when:** a role's model and key change by editing only `models.yaml`, with no code change, and a stubbed daily-limit 429 switches the role to the smaller Groq fallback model.
 
 ### AI Phase 2: RAG module (ingest pipeline)
@@ -96,6 +97,7 @@ Until the backend exists, every AI phase is run and tested through small dev scr
 - [ ] Write the internal HTTP API: StartInterview, SubmitTurn and GetReport, with SSE streaming
 - [ ] Write the ingest worker: Redis Streams XREADGROUP, XACK when done, retries and a dead-letter stream
 - [ ] Write the event publisher: Redis pub/sub for progress, question tokens and status
+- [ ] Queue evaluator calls that hit the daily limit (the gateway's "daily limit, retry after" error) on a Redis Stream, and run them once the limit resets (D37)
 - [ ] Add a Redis service to `infra/compose.yaml` with AOF persistence turned on
 - [ ] Add integration tests against a real Redis
 - **Done when:** a job added by hand to the stream is ingested, and its events show up on pub/sub.

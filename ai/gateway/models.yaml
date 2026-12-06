@@ -1,0 +1,47 @@
+# Model registry (D23). Code asks for a role, never a model name (rules.md §2).
+# Each role names the env var that holds its API key, never the key itself. All share one (D38).
+# max_completion_tokens includes gpt-oss's hidden reasoning. Set from the benchmark (D39).
+
+groq:
+  timeout_s: 60
+  # The SDK retries 429 (waiting retry-after when it is <= 60 s), 408, 409 and 5xx.
+  max_retries: 2
+  # gpt-oss's tokenizer, used by the token budget (D35).
+  tokenizer: o200k_harmony
+  # How long a model stays blocked after a daily-limit 429 that has no retry-after header.
+  daily_limit_cooldown_s: 600
+
+llm:
+  interviewer: # Live turns, so keep reasoning low for speed.
+    provider: groq
+    model: openai/gpt-oss-120b
+    fallback_model: openai/gpt-oss-20b # D36
+    api_key_env: GROQ_API_KEY
+    max_completion_tokens: 512 # D39: replies used ~40
+    reasoning_effort: low
+  planner:
+    provider: groq
+    model: openai/gpt-oss-120b
+    fallback_model: openai/gpt-oss-20b
+    api_key_env: GROQ_API_KEY
+    max_completion_tokens: 2048
+    reasoning_effort: medium
+  evaluator:
+    provider: groq
+    model: openai/gpt-oss-120b
+    fallback_model: openai/gpt-oss-20b
+    api_key_env: GROQ_API_KEY
+    max_completion_tokens: 2048
+    reasoning_effort: medium
+  report: # D39: summarises scores already made, so low reasoning is enough
+    provider: groq
+    model: openai/gpt-oss-120b
+    fallback_model: openai/gpt-oss-20b
+    api_key_env: GROQ_API_KEY
+    max_completion_tokens: 2048
+    reasoning_effort: low
+
+embedder: # D15, D22
+  provider: sentence-transformers
+  model: BAAI/bge-small-en-v1.5
+  batch_size: 32
