@@ -102,13 +102,13 @@ Until the backend exists, every AI phase is run and tested through small dev scr
 - [x] Register `Plan`, `RepoProfile` and `Evaluation` with the checkpoint serializer (`allowed_msgpack_modules`); LangGraph warns that loading unregistered types from a checkpoint will be blocked in a future version, which would break resuming. `graph.checkpoint_serde()` (nested models are rebuilt by pydantic, so the three top-level classes are enough); used by `interview_local.py` and the Postgres resume test, with a round-trip test that checks no warning is logged
 - **Done when:** a full text interview about a real repo runs in the terminal, can resume from a checkpoint, and uses at most ~40k Groq tokens. Passed 16 Dec 2026 at 42.5k tokens, accepted as ~40k (D106).
 
-### AI Phase 5: Report agent
+### AI Phase 5: Report agent ✅ (2026-12-16)
 Built in parallel with Phase 4 by a teammate (D74). The Report agent reads the Evaluator's output, so agree its shape with Phase 4 first.
 - [x] **Decide:** the shapes shared with Phase 4 (plan topic, transcript turn, evaluation) and where they live: reused in place (D108)
 - [x] **Decide:** whether overall and per-area scores are computed in code or written by the model: code (D109); file references checked against shown snippets (D110)
 - [x] Write the Report agent: overall and per-area scores, summary, strengths, and suggestions tied to file and line ranges with a priority. `agents/interview/report.py`: scores are means in code (D109); one `report` call writes the rest; a suggestion cites a snippet id and keeps its file and lines only inside that snippet (D110); caps in `interview.yaml` `report:`. A `report` node after `evaluate` in the interview graph; the dev script prints it. Unit-tested
 - [x] Make the output match the `reports` and `report_suggestions` tables (`Report` and `Suggestion` models)
-- **Done when:** the terminal interview ends with a report like that.
+- **Done when:** the terminal interview ends with a report like that. Passed 16 Dec 2026: a 2-topic interview ended with overall 31, architecture 62, security 0, 3 strengths and 5 suggestions, all with valid file and line ranges; 22,983 tokens in total (report 2,263)
 
 ### AI Phase 6: service integration (Redis and HTTP)
 The ingest half (Redis, contracts for jobs and events, worker, publisher, tests) is built now, alongside Phase 4 (D75). The interview endpoints and the evaluator queue wait for Phase 4.
