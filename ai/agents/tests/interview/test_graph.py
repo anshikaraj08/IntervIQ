@@ -74,6 +74,9 @@ class FakeLLM(ChatClient):
         self.calls.append((role, messages))
         if role == "summarizer":
             return Reply("Topic 0: explained it.", "small", False, 30, 5)
+        if role == "report":
+            body = {"summary": "Good.", "strengths": ["clear"], "suggestions": []}
+            return Reply(json.dumps(body), "big", False, 200, 40)
         ids = re.findall(r"\[(A\d+)\]", messages[-1]["content"])
         grades = [
             {
@@ -155,7 +158,11 @@ async def test_full_interview_with_resume_from_a_new_graph(deps):
         "interviewer": 3 * 60,
         "summarizer": 35,
         "evaluator": 2 * 120,
+        "report": 240,
     }
+    report = state["report"]
+    assert (report.overall_score, report.area_scores) == (60, {"security": 60})
+    assert (report.summary, report.strengths) == ("Good.", ["clear"])
 
     roles = [role for role, _ in llm.calls]
     assert roles == [
@@ -165,6 +172,7 @@ async def test_full_interview_with_resume_from_a_new_graph(deps):
         "interviewer",
         "evaluator",
         "evaluator",
+        "report",
     ]
     summarizer_prompt = llm.calls[2][1][1]["content"]
     assert "Question 0?" in summarizer_prompt and "Question 1?" not in summarizer_prompt
@@ -203,7 +211,9 @@ async def test_interview_resumes_from_postgres_checkpoints(deps, database_url):
     try:
         graph = build_interview_graph(deps(llm), saver)
         assert await step(graph, cfg, "Done.") in CONFIG.messages.closing
-        assert len((await graph.aget_state(cfg)).values["evaluations"]) == 1
+        values = (await graph.aget_state(cfg)).values
+        assert len(values["evaluations"]) == 1
+        assert values["report"].overall_score == 60
     finally:
         await saver.adelete_thread(thread)
         await conn.close()
@@ -220,7 +230,26 @@ def test_checkpoint_serde_loads_the_state_classes_without_warnings(caplog):
         rubric_version="2",
         model="big",
     )
-    state = {"plan": PLAN, "evaluations": [evaluation]}
+    written = graph_module.report.Report(
+        overall_score=50,
+        area_scores={"security": 50},
+        summary="s",
+        strengths=["a"],
+        suggestions=[
+            graph_module.report.Suggestion(
+                seq=1,
+                area="security",
+                title="t",
+                detail="d",
+                file_path="app/f0.py",
+                line_start=1,
+                line_end=2,
+                priority="high",
+            )
+        ],
+        model="big",
+    )
+    state = {"plan": PLAN, "evaluations": [evaluation], "report": written}
     with caplog.at_level("WARNING"):
         assert serde.loads_typed(serde.dumps_typed(state)) == state
     assert "unregistered" not in caplog.text

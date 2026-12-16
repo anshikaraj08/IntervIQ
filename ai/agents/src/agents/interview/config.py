@@ -51,6 +51,11 @@ class PlannerSettings(_Config):
     chat_timeout_s: float = Field(gt=0)
 
 
+class ReportSettings(_Config):
+    max_strengths: int = Field(gt=0)
+    max_suggestions: int = Field(gt=0)
+
+
 class Area(_Config):
     description: str
     queries: tuple[str, ...] = Field(min_length=1)
@@ -89,6 +94,7 @@ class InterviewConfig(_Config):
     caps: Caps
     question_style: dict[Difficulty, str]  # D104
     planner: PlannerSettings
+    report: ReportSettings
     areas: dict[str, Area] = Field(min_length=1)
     messages: Messages
 

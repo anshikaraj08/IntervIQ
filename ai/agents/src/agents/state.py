@@ -7,6 +7,7 @@ from .ingest.profile import RepoProfile
 from .interview.evaluator import Evaluation
 from .interview.interviewer import Action, Speaker
 from .interview.plan import Plan
+from .interview.report import Report
 from .platform.prompts import Difficulty
 
 TurnKind = Literal["question", "follow_up", "answer", "closing"]
@@ -45,6 +46,7 @@ class InterviewState(TypedDict, total=False):
     follow_ups: int  # follow-ups asked on it so far
     action: Action  # the Interviewer's last choice (D81)
     summary: str  # earlier topics (D95)
+    report: Report  # AI Phase 5
     # Appended to by each node, so a node returns only what is new.
     transcript: Annotated[list[TurnRecord], operator.add]
     evaluations: Annotated[list[Evaluation], operator.add]

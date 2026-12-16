@@ -31,6 +31,14 @@ EXPECTED = {
     },
     "summarizer_system": set(),
     "summarizer_user": {"summary", "topic", "exchange"},
+    "report_system": set(),
+    "report_user": {
+        "difficulty",
+        "scores",
+        "topics",
+        "max_strengths",
+        "max_suggestions",
+    },
 }
 
 

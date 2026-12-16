@@ -100,6 +100,15 @@ async def main(args: argparse.Namespace, repo: Path, thread: str) -> None:
 
     for e in state["evaluations"]:
         print(f"Answer {e.seq}: {e.overall_score} {e.scores} ({e.signal})\n  {e.notes}")
+    if report := state.get("report"):  # absent for interviews finished before it
+        print(f"\nReport: {report.overall_score}/100 {report.area_scores}\n")
+        print(report.summary, "\n\nStrengths:")
+        for s in report.strengths:
+            print(f"  - {s}")
+        print("\nSuggestions:")
+        for s in report.suggestions:
+            at = f" ({s.file_path}:{s.line_start}-{s.line_end})" if s.file_path else ""
+            print(f"  {s.seq}. [{s.priority}] {s.area}: {s.title}{at}\n     {s.detail}")
     tokens = state["tokens"]
     print(json.dumps({"tokens": tokens, "total": sum(tokens.values())}, indent=2))
 

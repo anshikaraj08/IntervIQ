@@ -17,6 +17,10 @@ planner: # D90: one call per chosen area
   max_snippet_chars: 1500 # each excerpt is cut to this, about 400 tokens
   chat_timeout_s: 300 # includes waiting on the gateway's budget
 
+report: # AI Phase 5; scores are computed in code (D109)
+  max_strengths: 3
+  max_suggestions: 5
+
 # D96, D97: said as-is, no model call; one wording is picked at random each time.
 # greeting and next_topic must use {question} (the topic's opener) and may use {title}.
 messages:
