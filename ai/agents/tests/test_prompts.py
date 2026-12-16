@@ -6,10 +6,11 @@ from agents.platform.prompts import LEVELS, Prompts, load_rubric
 # The placeholders each shipped template must have; the agents fill these in.
 EXPECTED = {
     "planner_system": set(),
-    "planner_user": {"difficulty", "areas", "max_topics", "profile", "code"},
+    "planner_user": {"difficulty", "style", "areas", "max_topics", "profile", "code"},
     "interviewer_system": set(),
     "interviewer_user": {
         "difficulty",
+        "style",
         "topic",
         "expected_points",
         "code",
@@ -30,6 +31,14 @@ EXPECTED = {
     },
     "summarizer_system": set(),
     "summarizer_user": {"summary", "topic", "exchange"},
+    "report_system": set(),
+    "report_user": {
+        "difficulty",
+        "scores",
+        "topics",
+        "max_strengths",
+        "max_suggestions",
+    },
 }
 
 

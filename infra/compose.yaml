@@ -1,4 +1,4 @@
-# Local services. Run from the repo root:
+# Local services: Postgres (app + vector databases) and Valkey (job queue, events). Run from the repo root:
 #   docker compose -f infra/compose.yaml --env-file .env up -d
 services:
   postgres:
@@ -19,5 +19,21 @@ services:
       interval: 5s
       retries: 10
 
+  valkey:
+    # Valkey: the BSD-licensed Redis fork, same commands (D76). AOF keeps queued jobs across restarts (D7).
+    image: valkey/valkey:8.1-alpine
+    command: valkey-server --appendonly yes --requirepass ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
+    volumes:
+      - valkeydata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      retries: 10
+
 volumes:
   pgdata:
+  valkeydata:

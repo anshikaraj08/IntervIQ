@@ -1,13 +1,14 @@
 # Scoring rubric (D85). The Evaluator scores each dimension 0-100 against the
 # candidate's level (D80). Bump `version` on any change: it is saved with every
-# evaluation as evaluations.rubric_version (D86).
-version: "1"
+# evaluation as evaluations.rubric_version (D86). Junior is about understanding,
+# senior about code detail, as in interview.yaml's question_style (D104).
+version: "2"
 
 dimensions:
   correctness:
     description: Is what the candidate says about the code right?
     levels:
-      junior: Describes what the code does without major errors; small slips are fine.
+      junior: Explains what the part does and why it exists, without major errors; small slips are fine.
       mid: Accurate about behaviour, including error paths and the main edge cases.
       senior: Precise about behaviour, edge cases and failure modes, and corrects any wrong premise in the question.
   depth:
@@ -19,8 +20,8 @@ dimensions:
   code_grounding:
     description: Does the answer refer to the actual code in this repo?
     levels:
-      junior: Points to the right file or function.
-      mid: Ties claims to specific functions, data flow or lines in the code.
+      junior: Names the part of the repo involved (folder, file or component); exact functions or lines are not needed.
+      mid: Ties the main claims to specific files, functions or data flow.
       senior: Moves across files to show how the parts interact, and spots issues in the code itself.
   communication:
     description: Is the answer clear, structured and to the point?

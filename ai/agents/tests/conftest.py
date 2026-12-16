@@ -5,8 +5,10 @@ import uuid
 import zlib
 
 import pytest
+from redis.asyncio import Redis
 
 from agents.ingest.profile import ModuleNotes, ProfileDraft
+from agents.jobs.config import REDIS_URL_ENV, load_jobs_config
 from agents.platform.llm import Reply
 from agents.rag.config import VECTOR_DB_URL_ENV
 from agents.rag.storage import db
@@ -105,3 +107,29 @@ class FakeLLM:
 @pytest.fixture
 def llm():
     return FakeLLM()
+
+
+@pytest.fixture
+async def redis():
+    url = os.environ.get(REDIS_URL_ENV)
+    if not url:
+        pytest.skip(f"{REDIS_URL_ENV} not set: start infra/compose.yaml")
+    client = Redis.from_url(url, decode_responses=True, socket_timeout=5)
+    yield client
+    await client.aclose()
+
+
+@pytest.fixture
+async def jobs_config(redis):
+    """The shipped config with unique names, whose keys are deleted after the test."""
+    tag = uuid.uuid4().hex[:8]
+    base = load_jobs_config()
+    config = base.model_copy(
+        update={
+            "stream": f"test:{tag}:{base.stream}",
+            "results_stream": f"test:{tag}:{base.results_stream}",
+            "dead_letter_stream": f"test:{tag}:{base.dead_letter_stream}",
+        }
+    )
+    yield config
+    await redis.delete(config.stream, config.results_stream, config.dead_letter_stream)

@@ -1,4 +1,5 @@
 Candidate level: {difficulty}
+Question style for this level: {style}
 Topic: {topic}
 Expected points (never reveal):
 {expected_points}

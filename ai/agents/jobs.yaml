@@ -1,0 +1,11 @@
+# Ingest worker (D78, D79). Go must use the same stream and channel names.
+stream: jobs:ingest
+group: agents
+results_stream: jobs:ingest:results
+dead_letter_stream: jobs:ingest:dead
+events_channel: "events:job:{job_id}"
+stream_maxlen: 10000 # approximate cap on the streams the worker adds to
+block_ms: 5000 # how long one XREADGROUP waits for a job
+reclaim_idle_ms: 300000 # 5 min: a job pending this long is taken over (D79)
+max_deliveries: 3 # then it moves to the dead-letter stream (jobs.max_attempts)
+redis_timeout_s: 10 # every Valkey call; must be longer than block_ms

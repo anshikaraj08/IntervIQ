@@ -1,0 +1,323 @@
+{
+  "$comment": "Generated from ai/agents (agents/scripts/export_contracts.py). Don't edit.",
+  "$defs": {
+    "Architecture": {
+      "properties": {
+        "style": {
+          "title": "Style",
+          "type": "string"
+        },
+        "components": {
+          "items": {
+            "$ref": "#/$defs/Component"
+          },
+          "title": "Components",
+          "type": "array"
+        },
+        "data_flow": {
+          "title": "Data Flow",
+          "type": "string"
+        }
+      },
+      "required": [
+        "style",
+        "components",
+        "data_flow"
+      ],
+      "title": "Architecture",
+      "type": "object"
+    },
+    "Component": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "responsibility": {
+          "title": "Responsibility",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "responsibility"
+      ],
+      "title": "Component",
+      "type": "object"
+    },
+    "JobFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "type": {
+          "const": "failed",
+          "default": "failed",
+          "title": "Type",
+          "type": "string"
+        },
+        "error": {
+          "title": "Error",
+          "type": "string"
+        },
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "dead": {
+          "title": "Dead",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "job_id",
+        "at",
+        "type",
+        "error",
+        "attempt",
+        "dead"
+      ],
+      "title": "JobFailed",
+      "type": "object"
+    },
+    "JobProgress": {
+      "additionalProperties": false,
+      "description": "Pub/sub only: lost if no one listens, which is fine for progress.",
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "type": {
+          "const": "progress",
+          "default": "progress",
+          "title": "Type",
+          "type": "string"
+        },
+        "stage": {
+          "title": "Stage",
+          "type": "string"
+        },
+        "detail": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Detail",
+          "type": "object"
+        }
+      },
+      "required": [
+        "job_id",
+        "at",
+        "type",
+        "stage",
+        "detail"
+      ],
+      "title": "JobProgress",
+      "type": "object"
+    },
+    "JobSucceeded": {
+      "additionalProperties": false,
+      "properties": {
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "type": {
+          "const": "succeeded",
+          "default": "succeeded",
+          "title": "Type",
+          "type": "string"
+        },
+        "chunk_count": {
+          "title": "Chunk Count",
+          "type": "integer"
+        },
+        "profile": {
+          "$ref": "#/$defs/RepoProfile"
+        }
+      },
+      "required": [
+        "job_id",
+        "at",
+        "type",
+        "chunk_count",
+        "profile"
+      ],
+      "title": "JobSucceeded",
+      "type": "object"
+    },
+    "KeyFile": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "why": {
+          "title": "Why",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "why"
+      ],
+      "title": "KeyFile",
+      "type": "object"
+    },
+    "Module": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "file_count": {
+          "title": "File Count",
+          "type": "integer"
+        },
+        "purpose": {
+          "title": "Purpose",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "file_count",
+        "purpose"
+      ],
+      "title": "Module",
+      "type": "object"
+    },
+    "RepoProfile": {
+      "properties": {
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "languages": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Languages",
+          "type": "object"
+        },
+        "architecture": {
+          "$ref": "#/$defs/Architecture"
+        },
+        "modules": {
+          "items": {
+            "$ref": "#/$defs/Module"
+          },
+          "title": "Modules",
+          "type": "array"
+        },
+        "patterns": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Patterns",
+          "type": "array"
+        },
+        "risks": {
+          "items": {
+            "$ref": "#/$defs/Risk"
+          },
+          "title": "Risks",
+          "type": "array"
+        },
+        "key_files": {
+          "items": {
+            "$ref": "#/$defs/KeyFile"
+          },
+          "title": "Key Files",
+          "type": "array"
+        },
+        "file_count": {
+          "title": "File Count",
+          "type": "integer"
+        },
+        "chunk_count": {
+          "title": "Chunk Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "summary",
+        "languages",
+        "architecture",
+        "modules",
+        "patterns",
+        "risks",
+        "key_files",
+        "file_count",
+        "chunk_count"
+      ],
+      "title": "RepoProfile",
+      "type": "object"
+    },
+    "Risk": {
+      "properties": {
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "detail",
+        "files"
+      ],
+      "title": "Risk",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "failed": "#/$defs/JobFailed",
+      "progress": "#/$defs/JobProgress",
+      "succeeded": "#/$defs/JobSucceeded"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/JobProgress"
+    },
+    {
+      "$ref": "#/$defs/JobSucceeded"
+    },
+    {
+      "$ref": "#/$defs/JobFailed"
+    }
+  ]
+}

@@ -60,6 +60,7 @@ async def plan_interview(
         user = prompts.render(
             "planner_user",
             difficulty=difficulty,
+            style=config.question_style[difficulty],
             areas=f"{area}: {config.areas[area].description}",
             max_topics=share,
             profile=profile_text,

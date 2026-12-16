@@ -70,15 +70,15 @@ def load_rag_config(path: Path | None = None) -> RagConfig:
 
 def gateway_url() -> str:
     """The Model Gateway's base URL, from $GATEWAY_URL."""
-    return _required_env(GATEWAY_URL_ENV)
+    return required_env(GATEWAY_URL_ENV)
 
 
 def vector_database_url() -> str:
     """The vector database's URL (D58). It holds a password: never log it."""
-    return _required_env(VECTOR_DB_URL_ENV)
+    return required_env(VECTOR_DB_URL_ENV)
 
 
-def _required_env(name: str) -> str:
+def required_env(name: str) -> str:
     value = os.environ.get(name)
     if not value:
         raise RuntimeError(f"{name} is not set (see .env.example)")

@@ -4,11 +4,22 @@ caps:
   topics: { default: 5, max: 10 } # opening questions; the caller may pass max_questions
   follow_ups: { default: 2, max: 2 } # per topic (D81)
 
+# D104: how questions are pitched at each level (D80), given to the Planner and the
+# Interviewer. Every level must be present.
+question_style:
+  junior: Ask about understanding - what a part of the repo does, why it is built that way and how data moves through it. Name the file or component so the candidate knows where to look, but don't ask about specific lines, config values or edge cases.
+  mid: Mix understanding with some code detail - how a part works and why, with one concrete function or data flow to explain. Avoid exact config values and line-level trivia.
+  senior: Ask about code detail - specific functions, error paths, edge cases and failure modes, and the tradeoffs behind them.
+
 planner: # D90: one call per chosen area
   snippets_per_area: 6 # code excerpts sent in each area's call
   hits_per_query: 4 # retriever results taken for each of an area's queries
   max_snippet_chars: 1500 # each excerpt is cut to this, about 400 tokens
   chat_timeout_s: 300 # includes waiting on the gateway's budget
+
+report: # AI Phase 5; scores are computed in code (D109)
+  max_strengths: 3
+  max_suggestions: 5
 
 # D96, D97: said as-is, no model call; one wording is picked at random each time.
 # greeting and next_topic must use {question} (the topic's opener) and may use {title}.

@@ -1,0 +1,36 @@
+{
+  "$comment": "Generated from ai/agents (agents/scripts/export_contracts.py). Don't edit.",
+  "additionalProperties": false,
+  "description": "Go \u2192 agents, on the ingest stream. The repo is already cloned (D8).",
+  "properties": {
+    "job_id": {
+      "format": "uuid",
+      "title": "Job Id",
+      "type": "string"
+    },
+    "repo_id": {
+      "format": "uuid",
+      "title": "Repo Id",
+      "type": "string"
+    },
+    "repo_url": {
+      "maxLength": 200,
+      "pattern": "^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
+      "title": "Repo Url",
+      "type": "string"
+    },
+    "commit_sha": {
+      "pattern": "^[0-9a-f]{40}$",
+      "title": "Commit Sha",
+      "type": "string"
+    }
+  },
+  "required": [
+    "job_id",
+    "repo_id",
+    "repo_url",
+    "commit_sha"
+  ],
+  "title": "IngestJob",
+  "type": "object"
+}

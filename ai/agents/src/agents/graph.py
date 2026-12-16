@@ -18,6 +18,7 @@ from uuid import UUID
 
 import psycopg
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -25,7 +26,7 @@ from langgraph.types import interrupt
 
 from .ingest.analyzer import analyze_repo
 from .ingest.profile import RepoProfile
-from .interview import evaluator, history, interviewer
+from .interview import evaluator, history, interviewer, report
 from .interview.config import InterviewConfig
 from .interview.plan import Plan, Topic
 from .interview.planner import plan_cache_key, plan_interview
@@ -40,6 +41,14 @@ from .rag.storage.store import PgVectorStore
 from .state import InterviewState, TurnKind, TurnRecord, add_tokens
 
 INGESTED, PROFILE = "ingested", "profile"  # cache keys
+
+# The classes the interview state checkpoints; pydantic rebuilds the models inside them.
+CHECKPOINT_TYPES = (Plan, RepoProfile, evaluator.Evaluation, report.Report)
+
+
+def checkpoint_serde() -> JsonPlusSerializer:
+    """A checkpoint serializer that loads back only the interview's own classes."""
+    return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
 
 
 def _store(conn: psycopg.AsyncConnection, state: InterviewState) -> PgVectorStore:
@@ -106,7 +115,8 @@ class InterviewDeps:
 def build_interview_graph(
     deps: InterviewDeps, checkpointer: BaseCheckpointSaver
 ) -> CompiledStateGraph:
-    """Plan → greet → (wait → respond → follow-up | next topic)* → close → evaluate.
+    """Plan → greet → (wait → respond → follow-up | next topic)* → close → evaluate
+    → report.
 
     The caller sets repo_id, commit_sha, profile, difficulty, areas and optionally
     max_questions, and uses the interview's id as the checkpoint thread_id.
@@ -164,6 +174,7 @@ def build_interview_graph(
             deps.llm,
             deps.prompts,
             difficulty=state["difficulty"],
+            style=deps.config.question_style[state["difficulty"]],
             topic=topic,
             summary=state["summary"],
             recent=[(t["speaker"], t["text"]) for t in before],
@@ -226,16 +237,29 @@ def build_interview_graph(
             )
             evaluations += graded
             used += n
-        tokens = add_tokens(state.get("tokens", {}), {evaluator.ROLE: used})
+        return {"evaluations": evaluations, "tokens": {evaluator.ROLE: used}}
+
+    async def write_report(state: InterviewState) -> InterviewState:
+        written, used = await report.write_report(
+            deps.llm,
+            deps.prompts,
+            deps.config.report,
+            difficulty=state["difficulty"],
+            plan=state["plan"],
+            evaluations=state["evaluations"],
+            topic_of={t["seq"]: t["topic_id"] for t in state["transcript"]},
+        )
+        tokens = add_tokens(state.get("tokens", {}), {report.ROLE: used})
         await deps.progress(
             "interview_done",
             {
-                "answers": len(evaluations),
+                "answers": len(state["evaluations"]),
+                "score": written.overall_score,
                 "tokens": tokens,
                 "total": sum(tokens.values()),
             },
         )
-        return {"evaluations": evaluations, "tokens": {evaluator.ROLE: used}}
+        return {"report": written, "tokens": {report.ROLE: used}}
 
     def route(state: InterviewState) -> Literal["wait", "next_topic", "close"]:
         return {"follow_up": "wait", "next_topic": "next_topic", "end": "close"}[
@@ -251,6 +275,7 @@ def build_interview_graph(
         ("next_topic", next_topic),
         ("close", close),
         ("evaluate", evaluate),
+        ("report", write_report),
     ]:
         graph.add_node(name, node)
     graph.add_edge(START, "plan")
@@ -260,7 +285,8 @@ def build_interview_graph(
     graph.add_conditional_edges("respond", route)
     graph.add_edge("next_topic", "wait")
     graph.add_edge("close", "evaluate")
-    graph.add_edge("evaluate", END)
+    graph.add_edge("evaluate", "report")
+    graph.add_edge("report", END)
     return graph.compile(checkpointer=checkpointer)
 
 

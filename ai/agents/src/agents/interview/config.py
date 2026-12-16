@@ -8,7 +8,9 @@ from string import Formatter
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from ..platform.prompts import LEVELS, Difficulty
 
 INTERVIEW_FILE_ENV = "AGENTS_INTERVIEW_FILE"
 _DEFAULT_FILE = Path(__file__).resolve().parents[3] / "interview.yaml"
@@ -49,6 +51,11 @@ class PlannerSettings(_Config):
     chat_timeout_s: float = Field(gt=0)
 
 
+class ReportSettings(_Config):
+    max_strengths: int = Field(gt=0)
+    max_suggestions: int = Field(gt=0)
+
+
 class Area(_Config):
     description: str
     queries: tuple[str, ...] = Field(min_length=1)
@@ -85,9 +92,18 @@ class Messages(_Config):
 
 class InterviewConfig(_Config):
     caps: Caps
+    question_style: dict[Difficulty, str]  # D104
     planner: PlannerSettings
+    report: ReportSettings
     areas: dict[str, Area] = Field(min_length=1)
     messages: Messages
+
+    @field_validator("question_style")
+    @classmethod
+    def _every_level(cls, style: dict[str, str]) -> dict[str, str]:
+        if missing := [lv for lv in LEVELS if not style.get(lv, "").strip()]:
+            raise ValueError(f"question_style: missing levels {missing}")
+        return style
 
     def topic_count(self, max_questions: int | None = None) -> int:
         """The caller's max_questions, or the default; within 1..max (D91)."""

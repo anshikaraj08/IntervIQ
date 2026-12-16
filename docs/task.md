@@ -85,7 +85,7 @@ Until the backend exists, every AI phase is run and tested through small dev scr
 - [x] Write `contracts/openapi/gateway.yaml` (`/health`, `/embed`, `/chat`), exported from the gateway's FastAPI app (`gateway/scripts/export_openapi.py`), with a test that fails if the app and the file drift apart
 - **Done when:** the dev script prints a sensible repo profile for a real repo. (On SQLite before the merge, `agents/scripts/analyze_local.py` on this repo: 6 modules, ~12-16k Groq tokens, second run fully cached. On pgvector, 10 Dec 2026: 481 chunks, profile in 78 s, second run 4 s and fully cached.)
 
-### AI Phase 4: interview graph (Planner, Interviewer, Evaluator)
+### AI Phase 4: interview graph (Planner, Interviewer, Evaluator) ✅ (2026-12-16)
 - [x] **Decide:** the difficulty scale: `junior`, `mid`, `senior` (D80)
 - [x] **Decide:** who chooses "follow up, next topic or end" during the interview: the Interviewer, bounded by caps in config (D81)
 - [x] **Decide:** where checkpoints are stored: Postgres, in the vector database (D82)
@@ -97,16 +97,18 @@ Until the backend exists, every AI phase is run and tested through small dev scr
 - [x] Use fixed templates, not the model, for the greeting, "next question" transitions and the closing message. A `messages:` section in `interview.yaml` (D96) with 3 wordings each, one picked at random (D97); placeholders checked at load (an opener must carry `{question}`); said with `InterviewConfig.messages.say(kind, ...)`
 - [x] Write the interview graph (`graph.py`, part 2): the Interviewer loop, with the Evaluator run once at the end (D21), and checkpointing. Plan (cached per commit) → greet → (wait → respond → follow-up | next topic)* → close → evaluate. Waits for answers with `interrupt()` (D98); checkpoints in Postgres via `AsyncPostgresSaver`, tables made by its `setup()` (D99). Text for the candidate goes out on the custom stream. Tested end to end with fakes, including resuming from a new graph; a Postgres resume test runs when `VECTOR_DATABASE_URL` is set
 - [x] Log tokens used per role per interview, to check the ~30–40k target. `tokens` in the state is summed per role across nodes; the `interview_done` progress event logs it with the total
-- [ ] Add a dev script for a text interview in the terminal. Written (`agents/scripts/interview_local.py`, resumable with `--thread`); still to run live against Postgres and the gateway
-- **Done when:** a full text interview about a real repo runs in the terminal, can resume from a checkpoint, and uses at most ~40k Groq tokens.
+- [x] Add a dev script for a text interview in the terminal. Written (`agents/scripts/interview_local.py`, resumable with `--thread`). First live run on this repo, 16 Dec 2026: full interview, resume from a checkpoint and the Evaluator all work, but it used **42,514 tokens** (interviewer 19,902, evaluator 11,690, planner 7,480, summarizer 3,442), inflated by follow-ups after "idk" answers. Accepted as done (D106)
+- [x] Question style follows the level (D104): `junior` asks about understanding, `senior` about code detail; update the Planner and Interviewer prompts per level and the rubric's level descriptions, bumping `rubric.yaml` `version`. The text per level lives in a `question_style:` section of `interview.yaml` (all three levels required at load) and fills a `{style}` placeholder in `planner_user.md` and `interviewer_user.md`; rubric `junior`/`mid` grounding reworded, `version: "2"`
+- [x] Register `Plan`, `RepoProfile` and `Evaluation` with the checkpoint serializer (`allowed_msgpack_modules`); LangGraph warns that loading unregistered types from a checkpoint will be blocked in a future version, which would break resuming. `graph.checkpoint_serde()` (nested models are rebuilt by pydantic, so the three top-level classes are enough); used by `interview_local.py` and the Postgres resume test, with a round-trip test that checks no warning is logged
+- **Done when:** a full text interview about a real repo runs in the terminal, can resume from a checkpoint, and uses at most ~40k Groq tokens. Passed 16 Dec 2026 at 42.5k tokens, accepted as ~40k (D106).
 
-### AI Phase 5: Report agent
+### AI Phase 5: Report agent ✅ (2026-12-16)
 Built in parallel with Phase 4 by a teammate (D74). The Report agent reads the Evaluator's output, so agree its shape with Phase 4 first.
-- [ ] **Decide:** the shapes shared with Phase 4 (plan topic, transcript turn, evaluation) and where they live
-- [ ] **Decide:** whether overall and per-area scores are computed in code or written by the model
-- [ ] Write the Report agent: overall and per-area scores, summary, strengths, and suggestions tied to file and line ranges with a priority
-- [ ] Make the output match the `reports` and `report_suggestions` tables
-- **Done when:** the terminal interview ends with a report like that.
+- [x] **Decide:** the shapes shared with Phase 4 (plan topic, transcript turn, evaluation) and where they live: reused in place (D108)
+- [x] **Decide:** whether overall and per-area scores are computed in code or written by the model: code (D109); file references checked against shown snippets (D110)
+- [x] Write the Report agent: overall and per-area scores, summary, strengths, and suggestions tied to file and line ranges with a priority. `agents/interview/report.py`: scores are means in code (D109); one `report` call writes the rest; a suggestion cites a snippet id and keeps its file and lines only inside that snippet (D110); caps in `interview.yaml` `report:`. A `report` node after `evaluate` in the interview graph; the dev script prints it. Unit-tested
+- [x] Make the output match the `reports` and `report_suggestions` tables (`Report` and `Suggestion` models)
+- **Done when:** the terminal interview ends with a report like that. Passed 16 Dec 2026: a 2-topic interview ended with overall 31, architecture 62, security 0, 3 strengths and 5 suggestions, all with valid file and line ranges; 22,983 tokens in total (report 2,263)
 
 ### AI Phase 6: service integration (Redis and HTTP)
 The ingest half (Redis, contracts for jobs and events, worker, publisher, tests) is built now, alongside Phase 4 (D75). The interview endpoints and the evaluator queue wait for Phase 4.
@@ -114,13 +116,14 @@ The ingest half (Redis, contracts for jobs and events, worker, publisher, tests)
 - [x] **Decide:** schemas: Pydantic models exported to JSON Schema in `contracts/`, with a drift test (D77)
 - [x] **Decide:** results reach Go on a durable result stream; progress on pub/sub (D78)
 - [x] **Decide:** reclaim after 5 min, dead-letter after 3 deliveries, one channel per job `events:job:<id>` (D79)
-- [ ] Add a Valkey service to `infra/compose.yaml` with AOF persistence turned on
-- [ ] Write the job and event models and export them to `contracts/jobs/` and `contracts/events/`, with a drift test (D77)
-- [ ] Add the Redis settings (URL, stream, group and channel names, idle time, max attempts) to the agents config
-- [ ] Write the event publisher: progress on pub/sub, done and failed also on the result stream (D78)
-- [ ] Write the ingest worker: XREADGROUP, validate the job (`repo_path` must stay inside the workspace), run the ingest graph, XACK; XAUTOCLAIM and the dead-letter stream (D79)
-- [ ] Add integration tests against a real Valkey
+- [x] Add a Valkey service to `infra/compose.yaml` with AOF persistence turned on
+- [x] Write the job and event models and export them to `contracts/jobs/` and `contracts/events/`, with a drift test (D77)
+- [x] Add the Redis settings (URL, stream, group and channel names, idle time, max attempts) to the agents config
+- [x] Write the event publisher: progress on pub/sub, done and failed also on the result stream (D78)
+- [x] Write the ingest worker: XREADGROUP, validate the job, read the clone at `<workspace>/<repo_id>/<commit_sha>` (D100), run the ingest graph under a per-commit advisory lock (D107), XACK; XAUTOCLAIM and the dead-letter stream (D79)
+- [x] Add integration tests against a real Valkey
 - After Phase 4: `contracts/openapi/agents.yaml`, the internal HTTP API (StartInterview, SubmitTurn, GetReport, SSE), question-token events, and the evaluator queue below
+- [ ] After merging `upstream/main`: move `graph.py`, `state.py` and the interview graph into `agents/graph/` and fix every import, on a `refactor/` branch (D103)
 - [ ] Write the internal HTTP API: StartInterview, SubmitTurn and GetReport, with SSE streaming
 - [ ] Queue evaluator calls that hit the daily limit (the gateway's "daily limit, retry after" error) on a Redis Stream, and run them once the limit resets (D37)
 - **Done when:** a job added by hand to the stream is ingested, and its events show up on pub/sub.
@@ -145,6 +148,8 @@ Retrieval on pgvector scores MRR 0.75 on `agents/evals/retrieval.yaml` (D72, D73
 - [ ] **Decide:** real BM25 for the keyword half (Postgres extension such as ParadeDB `pg_search`, so a different Postgres image) instead of `ts_rank`. Length-normalized `ts_rank` (normalization 1) only reached MRR 0.75
 - [ ] **Decide:** a stronger embedding model (such as `bge-base`): better vectors, ~3× slower on CPU, every repo re-ingested
 - [ ] Rank a file's header chunk (docstring and imports, no symbol) below its functions, or embed it differently, and measure
+- [ ] The Interviewer moves to the next topic when the candidate is stuck (D106): after "I don't know" or an empty answer it still used both follow-ups (first live run, 16 Dec 2026), though its prompt says to move on after one hint
+- [ ] Then run a fresh text interview with real answers (`interview_local.py`) and check it stays under 40k tokens (D106)
 - [ ] Note: another vector database (Qdrant, FAISS) does not help ranking: pgvector search is already exact, and FAISS has no keyword search or commit filter. Qdrant's built-in BM25 equals the `pg_search` option above
 - **Done when:** MRR on the retrieval eval is at or above 0.80, with search latency still acceptable for live interview turns.
 

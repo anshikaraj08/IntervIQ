@@ -37,6 +37,7 @@ async def respond(
     prompts: Prompts,
     *,
     difficulty: Difficulty,
+    style: str,  # how questions are pitched at this level (D104)
     topic: Topic,
     summary: str,
     recent: list[tuple[Speaker, str]],  # this topic's turns before the answer (D95)
@@ -48,6 +49,7 @@ async def respond(
     user = prompts.render(
         "interviewer_user",
         difficulty=difficulty,
+        style=style,
         topic=f"{topic.title} ({topic.area})\nOpening question: {topic.question}",
         expected_points="\n".join(f"- {p}" for p in topic.expected_points),
         code="\n\n".join(
