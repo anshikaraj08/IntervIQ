@@ -3,6 +3,7 @@
 caps:
   topics: { default: 5, max: 10 } # opening questions; the caller may pass max_questions
   follow_ups: { default: 2, max: 2 } # per topic (D81)
+  answer_chars: 4000 # longest answer the agents API accepts, about 1k tokens
 
 # D104: how questions are pitched at each level (D80), given to the Planner and the
 # Interviewer. Every level must be present.

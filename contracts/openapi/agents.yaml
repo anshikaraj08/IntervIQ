@@ -1,0 +1,363 @@
+# Generated from ai/agents (agents/scripts/export_contracts.py). Don't edit.
+openapi: 3.1.0
+info:
+  title: IntervIQ agents API
+  version: 0.1.0
+paths:
+  /interviews/{interview_id}:
+    post:
+      summary: Start Interview
+      description: 'StartInterview (SSE): plans the interview and asks the first question.
+
+
+        409 if the commit isn''t ingested (D113) or the interview already started.
+
+        Calling again after a failed start finishes it.'
+      operationId: start_interview_interviews__interview_id__post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: interview_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Interview Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartInterview'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/event-stream: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /interviews/{interview_id}/turns:
+    post:
+      summary: Submit Turn
+      description: 'SubmitTurn (SSE): records the answer and says what comes next.
+
+
+        `done` has status `waiting` (another answer is due) or `reporting` (the
+
+        interview is over: poll GetReport). 409 unless an answer is due. Calling
+
+        again after a failed turn finishes it; its answer is already recorded.'
+      operationId: submit_turn_interviews__interview_id__turns_post
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: interview_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Interview Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitTurn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/event-stream: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /interviews/{interview_id}/report:
+    get:
+      summary: Get Report
+      description: 'GetReport: 200 with the report, or 202 while it''s being written
+        (D114).
+
+
+        409 while the interview is still going. A report that failed is started
+
+        again by the next call, from its checkpoint.'
+      operationId: get_report_interviews__interview_id__report_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: interview_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Interview Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportResponse'
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pending'
+          description: Accepted
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    Evaluation:
+      properties:
+        seq:
+          type: integer
+          title: Seq
+        overall_score:
+          type: integer
+          title: Overall Score
+        scores:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Scores
+        signal:
+          type: string
+          enum:
+          - follow_up
+          - next_topic
+          - end
+          title: Signal
+        notes:
+          type: string
+          title: Notes
+        rubric_version:
+          type: string
+          title: Rubric Version
+        model:
+          type: string
+          title: Model
+      type: object
+      required:
+      - seq
+      - overall_score
+      - scores
+      - signal
+      - notes
+      - rubric_version
+      - model
+      title: Evaluation
+      description: One candidate answer's grade; matches the `evaluations` columns.
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Pending:
+      properties:
+        status:
+          type: string
+          const: reporting
+          title: Status
+      type: object
+      required:
+      - status
+      title: Pending
+    Report:
+      properties:
+        overall_score:
+          type: integer
+          title: Overall Score
+        area_scores:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Area Scores
+        summary:
+          type: string
+          title: Summary
+        strengths:
+          items:
+            type: string
+          type: array
+          title: Strengths
+        suggestions:
+          items:
+            $ref: '#/components/schemas/Suggestion'
+          type: array
+          title: Suggestions
+        model:
+          type: string
+          title: Model
+      type: object
+      required:
+      - overall_score
+      - area_scores
+      - summary
+      - strengths
+      - suggestions
+      - model
+      title: Report
+      description: Matches the `reports` columns, with its suggestions.
+    ReportResponse:
+      properties:
+        report:
+          $ref: '#/components/schemas/Report'
+        evaluations:
+          items:
+            $ref: '#/components/schemas/Evaluation'
+          type: array
+          title: Evaluations
+        tokens:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Tokens
+      type: object
+      required:
+      - report
+      - evaluations
+      - tokens
+      title: ReportResponse
+    StartInterview:
+      properties:
+        repo_id:
+          type: string
+          format: uuid
+          title: Repo Id
+        commit_sha:
+          type: string
+          pattern: ^[0-9a-f]{40}$
+          title: Commit Sha
+        difficulty:
+          type: string
+          enum:
+          - junior
+          - mid
+          - senior
+          title: Difficulty
+        areas:
+          items:
+            type: string
+          type: array
+          minItems: 1
+          title: Areas
+        max_questions:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Max Questions
+      additionalProperties: false
+      type: object
+      required:
+      - repo_id
+      - commit_sha
+      - difficulty
+      - areas
+      title: StartInterview
+    SubmitTurn:
+      properties:
+        answer:
+          type: string
+          title: Answer
+      additionalProperties: false
+      type: object
+      required:
+      - answer
+      title: SubmitTurn
+    Suggestion:
+      properties:
+        seq:
+          type: integer
+          title: Seq
+        area:
+          type: string
+          title: Area
+        title:
+          type: string
+          title: Title
+        detail:
+          type: string
+          title: Detail
+        file_path:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: File Path
+        line_start:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Line Start
+        line_end:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Line End
+        priority:
+          type: string
+          enum:
+          - high
+          - medium
+          - low
+          title: Priority
+      type: object
+      required:
+      - seq
+      - area
+      - title
+      - detail
+      - file_path
+      - line_start
+      - line_end
+      - priority
+      title: Suggestion
+      description: Matches the `report_suggestions` columns.
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer

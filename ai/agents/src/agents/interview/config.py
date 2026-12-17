@@ -42,6 +42,7 @@ class Cap(_Config):
 class Caps(_Config):
     topics: Cap
     follow_ups: Cap  # per topic (D81)
+    answer_chars: int = Field(gt=0)  # longest answer the API accepts
 
 
 class PlannerSettings(_Config):
