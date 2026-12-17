@@ -2,13 +2,17 @@
 
 import operator
 from typing import Annotated, Literal, TypedDict
+from uuid import UUID
 
-from .ingest.profile import RepoProfile
-from .interview.evaluator import Evaluation
-from .interview.interviewer import Action, Speaker
-from .interview.plan import Plan
-from .interview.report import Report
-from .platform.prompts import Difficulty
+import psycopg
+
+from ..ingest.profile import RepoProfile
+from ..interview.evaluator import Evaluation
+from ..interview.interviewer import Action, Speaker
+from ..interview.plan import Plan
+from ..interview.report import Report
+from ..platform.prompts import Difficulty
+from ..rag.storage.store import PgVectorStore
 
 TurnKind = Literal["question", "follow_up", "answer", "closing"]
 
@@ -51,3 +55,9 @@ class InterviewState(TypedDict, total=False):
     transcript: Annotated[list[TurnRecord], operator.add]
     evaluations: Annotated[list[Evaluation], operator.add]
     tokens: Annotated[dict[str, int], add_tokens]
+
+
+def store_for(conn: psycopg.AsyncConnection, state: InterviewState) -> PgVectorStore:
+    """The vector store of the state's repo commit (D58, D71)."""
+    # UUID() rejects a repo_id that isn't one.
+    return PgVectorStore(conn, UUID(state["repo_id"]), state["commit_sha"])

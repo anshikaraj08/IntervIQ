@@ -6,8 +6,13 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from agents import graph as graph_module
-from agents.graph import InterviewDeps, build_interview_graph, checkpoint_serde
+from agents.graph import state as graph_state
+from agents.graph.interview import (
+    InterviewDeps,
+    build_interview_graph,
+    checkpoint_serde,
+)
+from agents.interview import evaluator, report
 from agents.interview.config import load_interview_config
 from agents.interview.plan import Plan, Snippet, Topic
 from agents.interview.planner import plan_cache_key
@@ -92,7 +97,7 @@ class FakeLLM(ChatClient):
 
 @pytest.fixture
 def deps(monkeypatch):
-    monkeypatch.setattr(graph_module, "PgVectorStore", FakeStore)
+    monkeypatch.setattr(graph_state, "PgVectorStore", FakeStore)
 
     def make(llm):
         return InterviewDeps(
@@ -160,9 +165,9 @@ async def test_full_interview_with_resume_from_a_new_graph(deps):
         "evaluator": 2 * 120,
         "report": 240,
     }
-    report = state["report"]
-    assert (report.overall_score, report.area_scores) == (60, {"security": 60})
-    assert (report.summary, report.strengths) == ("Good.", ["clear"])
+    written = state["report"]
+    assert (written.overall_score, written.area_scores) == (60, {"security": 60})
+    assert (written.summary, written.strengths) == ("Good.", ["clear"])
 
     roles = [role for role, _ in llm.calls]
     assert roles == [
@@ -221,7 +226,7 @@ async def test_interview_resumes_from_postgres_checkpoints(deps, database_url):
 
 def test_checkpoint_serde_loads_the_state_classes_without_warnings(caplog):
     serde = checkpoint_serde()
-    evaluation = graph_module.evaluator.Evaluation(
+    evaluation = evaluator.Evaluation(
         seq=2,
         overall_score=50,
         scores={"depth": 50},
@@ -230,13 +235,13 @@ def test_checkpoint_serde_loads_the_state_classes_without_warnings(caplog):
         rubric_version="2",
         model="big",
     )
-    written = graph_module.report.Report(
+    written = report.Report(
         overall_score=50,
         area_scores={"security": 50},
         summary="s",
         strengths=["a"],
         suggestions=[
-            graph_module.report.Suggestion(
+            report.Suggestion(
                 seq=1,
                 area="security",
                 title="t",

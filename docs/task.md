@@ -123,7 +123,7 @@ The ingest half (Redis, contracts for jobs and events, worker, publisher, tests)
 - [x] Write the ingest worker: XREADGROUP, validate the job, read the clone at `<workspace>/<repo_id>/<commit_sha>` (D100), run the ingest graph under a per-commit advisory lock (D107), XACK; XAUTOCLAIM and the dead-letter stream (D79)
 - [x] Add integration tests against a real Valkey
 - After Phase 4: `contracts/openapi/agents.yaml`, the internal HTTP API (StartInterview, SubmitTurn, GetReport, SSE), question-token events, and the evaluator queue below
-- [ ] After merging `upstream/main`: move `graph.py`, `state.py` and the interview graph into `agents/graph/` and fix every import, on a `refactor/` branch (D103)
+- [x] After merging `upstream/main`: move `graph.py`, `state.py` and the interview graph into `agents/graph/` and fix every import, on a `refactor/` branch (D103). Now `agents/graph/ingest.py`, `interview.py` and `state.py` (with `store_for`, used by both graphs); no behaviour change
 - [ ] Write the internal HTTP API: StartInterview, SubmitTurn and GetReport, with SSE streaming
 - [ ] Queue evaluator calls that hit the daily limit (the gateway's "daily limit, retry after" error) on a Redis Stream, and run them once the limit resets (D37)
 - **Done when:** a job added by hand to the stream is ingested, and its events show up on pub/sub.

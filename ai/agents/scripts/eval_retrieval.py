@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from agents.graph import INGESTED
+from agents.graph.ingest import INGESTED
 from agents.rag.config import gateway_url, load_rag_config, vector_database_url
 from agents.rag.embedding.client import EmbedClient
 from agents.rag.ingestion.pipeline import ingest_repo

@@ -1,20 +1,14 @@
-"""Agent graphs. Part 1: ingest (Ingest → Analyzer). Part 2: the interview.
-
-A repo commit's chunks live in the vector database, scoped by (repo_id, commit_sha)
-(D58, D71). The ingest marker, the profile and plans are cached next to them (D56,
-D69), so running a graph again on the same commit pays for nothing twice.
+"""The interview graph: plan, ask and answer in a loop, then evaluate and report.
 
 The interview pauses at `wait` for each answer (D98) and is resumed with
 `Command(resume=answer)`; checkpoints make that survive a restart (D82). A node runs
 again from the top when resumed, so only `wait` calls `interrupt()` and the nodes
 that say something never pause. Text for the candidate goes out on the custom stream
-as `{"text": ...}` pieces.
+as `{"text": ...}` pieces. Plans are cached per repo commit like the profile (D56).
 """
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Literal
-from uuid import UUID
 
 import psycopg
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -24,23 +18,18 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
-from .ingest.analyzer import analyze_repo
-from .ingest.profile import RepoProfile
-from .interview import evaluator, history, interviewer, report
-from .interview.config import InterviewConfig
-from .interview.plan import Plan, Topic
-from .interview.planner import plan_cache_key, plan_interview
-from .platform.llm import ChatClient, Reply
-from .platform.progress import Progress, log_progress
-from .platform.prompts import Prompts, Rubric
-from .rag.config import RagConfig
-from .rag.embedding.client import EmbedClient
-from .rag.ingestion.pipeline import ingest_repo
-from .rag.retrieval.retriever import Retriever
-from .rag.storage.store import PgVectorStore
-from .state import InterviewState, TurnKind, TurnRecord, add_tokens
-
-INGESTED, PROFILE = "ingested", "profile"  # cache keys
+from ..ingest.profile import RepoProfile
+from ..interview import evaluator, history, interviewer, report
+from ..interview.config import InterviewConfig
+from ..interview.plan import Plan, Topic
+from ..interview.planner import plan_cache_key, plan_interview
+from ..platform.llm import ChatClient, Reply
+from ..platform.progress import Progress, log_progress
+from ..platform.prompts import Prompts, Rubric
+from ..rag.config import RagConfig
+from ..rag.embedding.client import EmbedClient
+from ..rag.retrieval.retriever import Retriever
+from .state import InterviewState, TurnKind, TurnRecord, add_tokens, store_for
 
 # The classes the interview state checkpoints; pydantic rebuilds the models inside them.
 CHECKPOINT_TYPES = (Plan, RepoProfile, evaluator.Evaluation, report.Report)
@@ -49,55 +38,6 @@ CHECKPOINT_TYPES = (Plan, RepoProfile, evaluator.Evaluation, report.Report)
 def checkpoint_serde() -> JsonPlusSerializer:
     """A checkpoint serializer that loads back only the interview's own classes."""
     return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
-
-
-def _store(conn: psycopg.AsyncConnection, state: InterviewState) -> PgVectorStore:
-    # UUID() rejects a repo_id that isn't one.
-    return PgVectorStore(conn, UUID(state["repo_id"]), state["commit_sha"])
-
-
-@dataclass
-class IngestDeps:
-    config: RagConfig
-    embedder: EmbedClient
-    llm: ChatClient
-    conn: psycopg.AsyncConnection
-    progress: Progress = field(default=log_progress)
-
-
-def build_ingest_graph(deps: IngestDeps) -> CompiledStateGraph:
-    async def ingest(state: InterviewState) -> InterviewState:
-        store = _store(deps.conn, state)
-        if (done := await store.get_cached(INGESTED)) is not None:
-            await deps.progress("ingest_cached", {"chunks": int(done)})
-            return {"chunk_count": int(done)}
-        await store.clear()  # no marker: rows left by an ingest that died part way
-        await deps.progress("ingest_started", {})
-        count = await ingest_repo(
-            Path(state["repo_path"]), deps.config, store, deps.embedder
-        )
-        await store.set_cached(INGESTED, str(count))  # last, so it means "complete"
-        await deps.progress("ingest_done", {"chunks": count})
-        return {"chunk_count": count}
-
-    async def analyze(state: InterviewState) -> InterviewState:
-        store = _store(deps.conn, state)
-        if (cached := await store.get_cached(PROFILE)) is not None:
-            await deps.progress("analyze_cached", {})
-            return {"profile": RepoProfile.model_validate_json(cached)}
-        profile, _ = await analyze_repo(
-            store, deps.llm, deps.config.analyzer, deps.progress
-        )
-        await store.set_cached(PROFILE, profile.model_dump_json())
-        return {"profile": profile}
-
-    graph = StateGraph(InterviewState)
-    graph.add_node("ingest", ingest)
-    graph.add_node("analyze", analyze)
-    graph.add_edge(START, "ingest")
-    graph.add_edge("ingest", "analyze")
-    graph.add_edge("analyze", END)
-    return graph.compile()
 
 
 @dataclass
@@ -124,7 +64,7 @@ def build_interview_graph(
     say = deps.config.messages.say
 
     async def plan(state: InterviewState) -> InterviewState:
-        store = _store(deps.conn, state)
+        store = store_for(deps.conn, state)
         areas = deps.config.check_areas(state["areas"])
         topics = deps.config.topic_count(state.get("max_questions"))
         key = plan_cache_key(state["difficulty"], areas, topics)

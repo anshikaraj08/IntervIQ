@@ -22,10 +22,9 @@ from analyze_local import head_sha
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.types import Command
 
-from agents.graph import (
-    IngestDeps,
+from agents.graph.ingest import IngestDeps, build_ingest_graph
+from agents.graph.interview import (
     InterviewDeps,
-    build_ingest_graph,
     build_interview_graph,
     checkpoint_serde,
 )

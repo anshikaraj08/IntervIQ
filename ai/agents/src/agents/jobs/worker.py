@@ -24,7 +24,7 @@ from redis.exceptions import ResponseError
 
 from common.logs import new_request_id, request_id, setup_logging
 
-from ..graph import IngestDeps, build_ingest_graph
+from ..graph.ingest import IngestDeps, build_ingest_graph
 from ..ingest.profile import RepoProfile
 from ..platform.llm import ChatClient
 from ..rag.config import RagConfig, gateway_url, load_rag_config, vector_database_url
