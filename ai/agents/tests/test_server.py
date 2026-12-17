@@ -3,6 +3,7 @@ import json
 import re
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from agents.ingest.profile import RepoProfile
 from agents.interview.config import load_interview_config
 from agents.interview.plan import Plan, Snippet, Topic
 from agents.interview.planner import plan_cache_key
+from agents.jobs.config import load_jobs_config
 from agents.platform.llm import ChatClient, Reply
 from agents.platform.prompts import Prompts, load_rubric
 from agents.rag.config import load_rag_config
@@ -72,6 +74,31 @@ class FakeStore:
         return self.cache.get(key)
 
 
+class FakeRedis:
+    """The stream commands the deferred reports use, on one stream."""
+
+    def __init__(self):
+        self.entries, self.added = {}, 0
+
+    async def xadd(self, stream, fields, **_):
+        self.added += 1
+        self.entries[f"{self.added}-0"] = dict(fields)
+        return f"{self.added}-0"
+
+    async def xdel(self, stream, *ids):
+        for entry in ids:
+            self.entries.pop(entry, None)
+
+    async def xrange(self, stream):
+        return list(self.entries.items())
+
+
+def daily_limit():
+    request = httpx.Request("POST", "http://gateway/chat")
+    response = httpx.Response(429, headers={"Retry-After": "3600"}, request=request)
+    return httpx.HTTPStatusError("429", request=request, response=response)
+
+
 class FakeLLM(ChatClient):
     """Interviewer streams from a script (an Exception entry fails that turn);
     the evaluator grades every answer 70 and the report says "Good."."""
@@ -79,6 +106,7 @@ class FakeLLM(ChatClient):
     def __init__(self, *streams):
         self.streams = list(streams)
         self.fail_report = False
+        self.limited = False  # the evaluator hits the daily limit
 
     async def stream(self, role, messages):
         pieces = self.streams.pop(0)
@@ -89,6 +117,8 @@ class FakeLLM(ChatClient):
         yield Reply("".join(pieces), "big", False, 50, 10)
 
     async def chat(self, role, messages, json_schema=None):
+        if self.limited:
+            raise daily_limit()
         if role == "report":
             if self.fail_report:
                 raise httpx.ConnectError("gateway down")
@@ -128,6 +158,8 @@ async def api(monkeypatch):
             connect,
             InMemorySaver(serde=checkpoint_serde()),
             TOKEN,
+            FakeRedis(),
+            load_jobs_config(),
         )
 
     app = create_app(open_service)
@@ -294,7 +326,39 @@ async def test_a_failed_report_is_retried(api):
         503,
         "service_unavailable",
     )
+    assert service.redis.entries == {}  # only the daily limit is queued
     llm.fail_report = False
     url = f"/interviews/{interview}/report"
     assert (await client.get(url, headers=AUTH)).status_code == 202  # started again
     assert (await report_when_done(client, interview, service)).status_code == 200
+
+
+async def test_a_report_at_the_daily_limit_waits_and_survives_a_restart(api):
+    client, llm, service = api
+    llm.streams = [["ACTION: end"]]
+    llm.limited = True
+    interview = uuid.uuid4()
+    events(await start(client, interview))
+    events(await answer(client, interview, "Done."))
+    for _ in range(10):  # let the background run hit the limit
+        if service.queued:
+            break
+        await asyncio.sleep(0.01)
+
+    url = f"/interviews/{interview}/report"
+    queued = await client.get(url, headers=AUTH)
+    assert queued.status_code == 202
+    assert queued.json()["status"] == "queued"
+    retry_at = datetime.fromisoformat(queued.json()["retry_at"])
+    assert 3590 < int(queued.headers["Retry-After"]) <= 3600
+    [entry] = service.redis.entries.values()
+    assert entry == {"interview_id": str(interview), "retry_at": retry_at.isoformat()}
+
+    await service.aclose()  # a restart keeps the entry
+    assert service.queued == {} and len(service.redis.entries) == 1
+    entry["retry_at"] = datetime.now(UTC).isoformat()  # the limit has reset
+    llm.limited = False
+    await service.restore()
+    got = await report_when_done(client, interview, service)
+    assert got.status_code == 200
+    assert service.redis.entries == {}

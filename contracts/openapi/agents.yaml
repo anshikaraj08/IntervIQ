@@ -87,6 +87,8 @@ paths:
         (D114).
 
 
+        202 `queued` with `retry_at` while it waits for the daily limit (D117).
+
         409 while the interview is still going. A report that failed is started
 
         again by the next call, from its checkpoint.'
@@ -175,8 +177,16 @@ components:
       properties:
         status:
           type: string
-          const: reporting
+          enum:
+          - reporting
+          - queued
           title: Status
+        retry_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Retry At
       type: object
       required:
       - status

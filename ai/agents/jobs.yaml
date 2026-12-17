@@ -1,8 +1,10 @@
 # Ingest worker (D78, D79). Go must use the same stream and channel names.
+# deferred_stream is the agents API's own (D115): Go never reads it.
 stream: jobs:ingest
 group: agents
 results_stream: jobs:ingest:results
 dead_letter_stream: jobs:ingest:dead
+deferred_stream: interviews:deferred # reports waiting for the daily limit (D115)
 events_channel: "events:job:{job_id}"
 stream_maxlen: 10000 # approximate cap on the streams the worker adds to
 block_ms: 5000 # how long one XREADGROUP waits for a job

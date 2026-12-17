@@ -1,4 +1,7 @@
-"""Ingest worker settings: tuning in jobs.yaml, locations in env (D78, D79, D100)."""
+"""Redis settings: tuning in jobs.yaml, locations in env (D78, D79, D100).
+
+Used by the ingest worker and by the agents API's deferred reports (D115).
+"""
 
 import os
 from pathlib import Path
@@ -22,6 +25,7 @@ class JobsConfig(BaseModel):
     group: str
     results_stream: str
     dead_letter_stream: str
+    deferred_stream: str
     events_channel: str  # template with {job_id}
     stream_maxlen: int = Field(gt=0)
     block_ms: int = Field(gt=0)

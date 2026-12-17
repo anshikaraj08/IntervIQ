@@ -4,7 +4,9 @@ StartInterview and SubmitTurn stream SSE on the POST response (D111): `delta`
 events with the interviewer's text, then `done` with the status and the new turns
 for Go to save, or `error`. The interview id is the checkpoint thread id (D82). The
 last answer ends at the closing message; evaluation and the report then run in the
-background, and GetReport polls for them (D114).
+background, and GetReport polls for them (D114). A background run that hits the
+gateway's daily limit is queued on a Redis Stream and runs again once the limit
+resets (D115-D117).
 
 Run from ai/:  uv run --env-file ../.env uvicorn agents.server:app --port 8001
 """
@@ -13,13 +15,16 @@ import asyncio
 import hmac
 import json
 import logging
+import math
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+import httpx
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -29,6 +34,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 from pydantic import BaseModel, ConfigDict, Field
+from redis.asyncio import Redis
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from common.asgi import RequestContextMiddleware
@@ -41,6 +47,7 @@ from .ingest.profile import RepoProfile
 from .interview.config import InterviewConfig, load_interview_config
 from .interview.evaluator import Evaluation
 from .interview.report import Report
+from .jobs.config import JobsConfig, load_jobs_config, redis_url
 from .platform.llm import ChatClient
 from .platform.prompts import Difficulty, Prompts, Rubric, load_rubric
 from .rag.config import (
@@ -86,7 +93,8 @@ class ReportResponse(BaseModel):
 
 
 class Pending(BaseModel):
-    status: Literal["reporting"]
+    status: Literal["reporting", "queued"]
+    retry_at: datetime | None = None  # when `queued`: once the daily limit resets
 
 
 @dataclass
@@ -102,8 +110,11 @@ class Service:
     connect: Callable[[], AbstractAsyncContextManager[psycopg.AsyncConnection]]
     saver: BaseCheckpointSaver
     token: str
+    redis: Redis
+    jobs: JobsConfig
     busy: set[str] = field(default_factory=set)  # interviews with a run going
     reports: dict[str, asyncio.Task] = field(default_factory=dict)
+    queued: dict[str, datetime] = field(default_factory=dict)  # waiting for a limit
 
     @asynccontextmanager
     async def graph(self) -> AsyncIterator[CompiledStateGraph]:
@@ -165,20 +176,66 @@ class Service:
         turns = state.values["transcript"][seen:]
         yield _sse("done", {"status": status, "turns": turns})
 
-    def finish(self, thread: str) -> None:
-        """Runs evaluation and the report in the background, once at a time."""
-        if (task := self.reports.get(thread)) and not task.done():
-            return
+    def finish(
+        self, thread: str, retry_at: datetime | None = None, entry: str | None = None
+    ) -> bool:
+        """Runs evaluation and the report in the background, once at a time.
 
-        async def report() -> None:
+        A run that hits the daily limit is added to the deferred stream (D115) and
+        waits for the retry time (D116); `retry_at` and `entry` restore one such.
+        The entry is deleted once the run ends, but kept on shutdown. False if a
+        run was already going.
+        """
+        if (task := self.reports.get(thread)) and not task.done():
+            return False
+
+        async def report(retry_at: datetime | None, entry: str | None) -> None:
             try:
-                async with self.graph() as graph:
-                    await graph.ainvoke(None, _cfg(thread))
+                while True:
+                    if retry_at:
+                        self.queued[thread] = retry_at
+                        try:
+                            await asyncio.sleep(_seconds_until(retry_at))
+                        finally:
+                            del self.queued[thread]
+                    try:
+                        async with self.graph() as graph:
+                            await graph.ainvoke(None, _cfg(thread))
+                        break
+                    except httpx.HTTPStatusError as e:
+                        if (retry_at := _daily_limit(e.response)) is None:
+                            raise
+                    fields = {"interview_id": thread, "retry_at": retry_at.isoformat()}
+                    old, entry = (
+                        entry,
+                        await self.redis.xadd(
+                            self.jobs.deferred_stream,
+                            fields,  # type: ignore[arg-type]
+                            maxlen=self.jobs.stream_maxlen,
+                            approximate=True,
+                        ),
+                    )
+                    await self.forget(old)
+                    log.warning("report queued for the daily limit", extra=fields)
             except Exception:
                 log.exception("report failed", extra={"interview_id": thread})
+                await self.forget(entry)  # the next GetReport starts it again
                 raise
+            await self.forget(entry)
 
-        self.reports[thread] = asyncio.create_task(report())
+        self.reports[thread] = asyncio.create_task(report(retry_at, entry))
+        return True
+
+    async def forget(self, entry: str | None) -> None:
+        if entry:
+            await self.redis.xdel(self.jobs.deferred_stream, entry)
+
+    async def restore(self) -> None:
+        """Queues again the reports deferred before a restart (D116)."""
+        for entry, fields in await self.redis.xrange(self.jobs.deferred_stream):
+            retry_at = datetime.fromisoformat(fields["retry_at"])
+            if not self.finish(fields["interview_id"], retry_at, entry):
+                await self.forget(entry)  # a duplicate left by a crash
 
     async def aclose(self) -> None:
         for task in self.reports.values():
@@ -193,6 +250,7 @@ def create_app(
     async def lifespan(app: FastAPI):
         async with open_service() as service:
             app.state.service = service
+            await service.restore()
             try:
                 yield
             finally:
@@ -287,6 +345,7 @@ def create_app(
     async def get_report(interview_id: UUID, svc: Authorized) -> ReportResponse:
         """GetReport: 200 with the report, or 202 while it's being written (D114).
 
+        202 `queued` with `retry_at` while it waits for the daily limit (D117).
         409 while the interview is still going. A report that failed is started
         again by the next call, from its checkpoint.
         """
@@ -302,6 +361,10 @@ def create_app(
             )
         if state.next not in _REPORTING:
             raise HTTPException(409, "the interview is still going")
+        if retry_at := svc.queued.get(thread):
+            wait = str(math.ceil(_seconds_until(retry_at)))
+            body = {"status": "queued", "retry_at": retry_at.isoformat()}
+            return JSONResponse(body, 202, {"Retry-After": wait})  # type: ignore[return-value]
         task = svc.reports.get(thread)
         if task and task.done() and task.exception():
             del svc.reports[thread]  # the next call starts it again
@@ -320,6 +383,21 @@ def _status(state: StateSnapshot) -> Status:
     if state.next == ("wait",):
         return "waiting"
     return "finished" if "report" in state.values else "reporting"
+
+
+def _seconds_until(at: datetime) -> float:
+    return max((at - datetime.now(UTC)).total_seconds(), 0)
+
+
+def _daily_limit(response: httpx.Response) -> datetime | None:
+    """When a call the gateway refused for the daily limit (D37) may run again.
+
+    The gateway's only 429 is the daily limit, with Retry-After in seconds.
+    """
+    wait = response.headers.get("Retry-After")
+    if response.status_code != 429 or wait is None:
+        return None
+    return datetime.now(UTC) + timedelta(seconds=float(wait))
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -356,7 +434,7 @@ async def _open_service() -> AsyncIterator[Service]:
 
     setup_logging("agents")  # at startup, not on import
     token = required_env(API_TOKEN_ENV)
-    rag, config = load_rag_config(), load_interview_config()
+    rag, config, jobs = load_rag_config(), load_interview_config(), load_jobs_config()
     url = vector_database_url()
     async with AsyncExitStack() as stack:
         pool = await stack.enter_async_context(
@@ -366,6 +444,10 @@ async def _open_service() -> AsyncIterator[Service]:
         stack.push_async_callback(embedder.aclose)
         llm = ChatClient(gateway_url(), config.planner.chat_timeout_s)
         stack.push_async_callback(llm.aclose)
+        redis = Redis.from_url(
+            redis_url(), decode_responses=True, socket_timeout=jobs.redis_timeout_s
+        )
+        stack.push_async_callback(redis.aclose)
         async with pool.connection() as conn:
             await db.migrate(conn)
         saver = AsyncPostgresSaver(pool, serde=checkpoint_serde())
@@ -380,6 +462,8 @@ async def _open_service() -> AsyncIterator[Service]:
             pool.connection,
             saver,
             token,
+            redis,
+            jobs,
         )
 
 
