@@ -5,6 +5,7 @@ description = "IntervIQ LangGraph service: ingest, interview and report agents."
 requires-python = ">=3.12"
 dependencies = [
     "common",
+    "fastapi>=0.165.2",
     "httpx>=0.29.0",
     "langgraph>=1.2.25",
     "langgraph-checkpoint-postgres>=3.3.0",
@@ -19,6 +20,7 @@ dependencies = [
     "tree-sitter-javascript>=0.25.0",
     "tree-sitter-python>=0.25.0",
     "tree-sitter-typescript>=0.23.2",
+    "uvicorn>=0.55.0",
 ]
 
 [tool.uv.sources]

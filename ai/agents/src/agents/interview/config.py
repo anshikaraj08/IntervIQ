@@ -92,6 +92,7 @@ class Messages(_Config):
 
 class InterviewConfig(_Config):
     caps: Caps
+    max_answer_chars: int = Field(gt=0)
     question_style: dict[Difficulty, str]  # D104
     planner: PlannerSettings
     report: ReportSettings

@@ -129,7 +129,15 @@ async def jobs_config(redis):
             "stream": f"test:{tag}:{base.stream}",
             "results_stream": f"test:{tag}:{base.results_stream}",
             "dead_letter_stream": f"test:{tag}:{base.dead_letter_stream}",
+            "finish_stream": f"test:{tag}:{base.finish_stream}",
+            "interview_results_stream": f"test:{tag}:{base.interview_results_stream}",
         }
     )
     yield config
-    await redis.delete(config.stream, config.results_stream, config.dead_letter_stream)
+    await redis.delete(
+        config.stream,
+        config.results_stream,
+        config.dead_letter_stream,
+        config.finish_stream,
+        config.interview_results_stream,
+    )

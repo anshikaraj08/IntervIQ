@@ -1,0 +1,296 @@
+# Generated from ai/agents (agents/scripts/export_contracts.py). Don't edit.
+openapi: 3.1.0
+info:
+  title: IntervIQ agents
+  version: 0.1.0
+paths:
+  /health:
+    get:
+      summary: Health
+      operationId: health_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Health Health Get
+  /interviews:
+    post:
+      summary: Start Interview
+      description: 'StartInterview: plans the interview, then streams the first question.'
+      operationId: start_interview_interviews_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartInterview'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/event-stream: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /interviews/{interview_id}/turns:
+    post:
+      summary: Submit Turn
+      description: 'SubmitTurn: the candidate''s answer in, the interviewer''s reply
+        out.'
+      operationId: submit_turn_interviews__interview_id__turns_post
+      parameters:
+      - name: interview_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Interview Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitTurn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/event-stream: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /interviews/{interview_id}/retry:
+    post:
+      summary: Retry
+      description: Runs again the step of a run that failed, or queues the report
+        again.
+      operationId: retry_interviews__interview_id__retry_post
+      parameters:
+      - name: interview_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Interview Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/event-stream: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /interviews/{interview_id}/report:
+    get:
+      summary: Get Report
+      description: 'GetReport: the report, once report_ready has been sent.'
+      operationId: get_report_interviews__interview_id__report_get
+      parameters:
+      - name: interview_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Interview Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+components:
+  schemas:
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    Report:
+      properties:
+        overall_score:
+          type: integer
+          title: Overall Score
+        area_scores:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Area Scores
+        summary:
+          type: string
+          title: Summary
+        strengths:
+          items:
+            type: string
+          type: array
+          title: Strengths
+        suggestions:
+          items:
+            $ref: '#/components/schemas/Suggestion'
+          type: array
+          title: Suggestions
+        model:
+          type: string
+          title: Model
+      type: object
+      required:
+      - overall_score
+      - area_scores
+      - summary
+      - strengths
+      - suggestions
+      - model
+      title: Report
+      description: Matches the `reports` columns, with its suggestions.
+    StartInterview:
+      properties:
+        interview_id:
+          type: string
+          format: uuid
+          title: Interview Id
+        repo_id:
+          type: string
+          format: uuid
+          title: Repo Id
+        commit_sha:
+          type: string
+          pattern: ^[0-9a-f]{40}$
+          title: Commit Sha
+        difficulty:
+          type: string
+          enum:
+          - junior
+          - mid
+          - senior
+          title: Difficulty
+        areas:
+          items:
+            type: string
+          type: array
+          minItems: 1
+          title: Areas
+        max_questions:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Max Questions
+      additionalProperties: false
+      type: object
+      required:
+      - interview_id
+      - repo_id
+      - commit_sha
+      - difficulty
+      - areas
+      title: StartInterview
+    SubmitTurn:
+      properties:
+        answer:
+          type: string
+          title: Answer
+      additionalProperties: false
+      type: object
+      required:
+      - answer
+      title: SubmitTurn
+    Suggestion:
+      properties:
+        seq:
+          type: integer
+          title: Seq
+        area:
+          type: string
+          title: Area
+        title:
+          type: string
+          title: Title
+        detail:
+          type: string
+          title: Detail
+        file_path:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: File Path
+        line_start:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Line Start
+        line_end:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Line End
+        priority:
+          type: string
+          enum:
+          - high
+          - medium
+          - low
+          title: Priority
+      type: object
+      required:
+      - seq
+      - area
+      - title
+      - detail
+      - file_path
+      - line_start
+      - line_end
+      - priority
+      title: Suggestion
+      description: Matches the `report_suggestions` columns.
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError

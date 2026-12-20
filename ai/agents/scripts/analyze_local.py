@@ -16,7 +16,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from agents.graph import IngestDeps, build_ingest_graph
+from agents.graph.ingest import IngestDeps, build_ingest_graph
 from agents.platform.llm import ChatClient
 from agents.rag.config import gateway_url, load_rag_config, vector_database_url
 from agents.rag.embedding.client import EmbedClient

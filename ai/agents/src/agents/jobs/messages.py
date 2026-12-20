@@ -61,3 +61,38 @@ JobEvent = Annotated[
     JobProgress | JobSucceeded | JobFailed, Field(discriminator="type")
 ]
 job_event = TypeAdapter(JobEvent)
+
+
+class _InterviewEvent(_Message):
+    """Agents → Go when an interview's report is written, or isn't yet (D112, D113)."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+    interview_id: UUID
+    at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class ReportReady(_InterviewEvent):
+    """Fetch it with GetReport."""
+
+    type: Literal["report_ready"] = "report_ready"
+
+
+class ReportDelayed(_InterviewEvent):
+    """The gateway's daily limit (D37): the report is retried at retry_at."""
+
+    type: Literal["report_delayed"] = "report_delayed"
+    retry_at: datetime
+
+
+class ReportFailed(_InterviewEvent):
+    type: Literal["report_failed"] = "report_failed"
+    error: str
+    attempt: int
+    dead: bool  # True once no more attempts will be made
+
+
+InterviewEvent = Annotated[
+    ReportReady | ReportDelayed | ReportFailed, Field(discriminator="type")
+]
+interview_event = TypeAdapter(InterviewEvent)
