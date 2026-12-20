@@ -20,23 +20,22 @@ from pathlib import Path
 import psycopg
 from pydantic import ValidationError
 from redis.asyncio import Redis
-from redis.exceptions import ResponseError
 
 from common.logs import new_request_id, request_id, setup_logging
 
-from ..graph import IngestDeps, build_ingest_graph
+from ..graph.ingest import IngestDeps, build_ingest_graph
 from ..ingest.profile import RepoProfile
 from ..platform.llm import ChatClient
 from ..rag.config import RagConfig, gateway_url, load_rag_config, vector_database_url
 from ..rag.embedding.client import EmbedClient
 from ..rag.storage import db
+from . import streams
 from .config import JobsConfig, load_jobs_config, redis_url, workspace_dir
 from .messages import IngestJob, JobFailed, JobSucceeded
 from .publisher import Publisher
+from .streams import Message
 
 log = logging.getLogger(__name__)
-
-Message = tuple[str, dict[str, str] | None]  # (stream id, fields)
 
 
 class JobError(Exception):
@@ -66,34 +65,13 @@ class Worker:
                 await self.handle(*message)
 
     async def ensure_group(self) -> None:
-        try:
-            await self.redis.xgroup_create(
-                self.jobs.stream, self.jobs.group, id="0", mkstream=True
-            )
-        except ResponseError as e:
-            if "BUSYGROUP" not in str(e):  # the group already exists
-                raise
+        await streams.ensure_group(self.redis, self.jobs.stream, self.jobs.group)
 
     async def next_message(self) -> Message | None:
         """A job left pending too long by any worker, else a new one (blocks)."""
-        _, claimed, *_ = await self.redis.xautoclaim(
-            self.jobs.stream,
-            self.jobs.group,
-            self.consumer,
-            min_idle_time=self.jobs.reclaim_idle_ms,
-            start_id="0-0",
-            count=1,
+        return await streams.next_message(
+            self.redis, self.jobs, self.jobs.stream, self.consumer
         )
-        if claimed:
-            return claimed[0]
-        reply = await self.redis.xreadgroup(
-            self.jobs.group,
-            self.consumer,
-            {self.jobs.stream: ">"},
-            count=1,
-            block=self.jobs.block_ms,
-        )
-        return reply[0][1][0] if reply else None
 
     async def handle(self, message_id: str, fields: dict[str, str] | None) -> None:
         request_id.set(new_request_id())
@@ -107,7 +85,9 @@ class Worker:
             return
         request_id.set(str(job.job_id))  # one id across agents and gateway logs (D62)
 
-        attempt = await self._deliveries(message_id)
+        attempt = await streams.deliveries(
+            self.redis, self.jobs.stream, self.jobs.group, message_id
+        )
         try:
             if attempt > self.jobs.max_deliveries:  # it never finished, e.g. a crash
                 raise JobError(f"gave up after {attempt - 1} attempts")
@@ -164,12 +144,6 @@ class Worker:
                 "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (key,)
             )
         return state["chunk_count"], state["profile"]
-
-    async def _deliveries(self, message_id: str) -> int:
-        rows = await self.redis.xpending_range(
-            self.jobs.stream, self.jobs.group, min=message_id, max=message_id, count=1
-        )
-        return rows[0]["times_delivered"] if rows else 1
 
     async def _dead_letter(self, message_id: str, data: str, error: str) -> None:
         """Copied to the dead-letter stream first, then acknowledged (never lost)."""

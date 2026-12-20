@@ -1,4 +1,4 @@
-"""Ingest worker settings: tuning in jobs.yaml, locations in env (D78, D79, D100)."""
+"""Worker settings: tuning in jobs.yaml, locations in env (D78, D79, D100, D112)."""
 
 import os
 from pathlib import Path
@@ -23,6 +23,9 @@ class JobsConfig(BaseModel):
     results_stream: str
     dead_letter_stream: str
     events_channel: str  # template with {job_id}
+    finish_stream: str
+    interview_results_stream: str
+    interview_events_channel: str  # template with {interview_id}
     stream_maxlen: int = Field(gt=0)
     block_ms: int = Field(gt=0)
     reclaim_idle_ms: int = Field(gt=0)
@@ -36,6 +39,13 @@ class JobsConfig(BaseModel):
             raise ValueError("events_channel must contain {job_id}")
         return value
 
+    @field_validator("interview_events_channel")
+    @classmethod
+    def _has_interview_id(cls, value: str) -> str:
+        if "{interview_id}" not in value:
+            raise ValueError("interview_events_channel must contain {interview_id}")
+        return value
+
     @model_validator(mode="after")
     def _timeout_outlasts_block(self) -> "JobsConfig":
         if self.block_ms / 1000 >= self.redis_timeout_s:
@@ -44,6 +54,9 @@ class JobsConfig(BaseModel):
 
     def channel(self, job_id: UUID) -> str:
         return self.events_channel.format(job_id=job_id)
+
+    def interview_channel(self, interview_id: UUID) -> str:
+        return self.interview_events_channel.format(interview_id=interview_id)
 
 
 def load_jobs_config(path: Path | None = None) -> JobsConfig:

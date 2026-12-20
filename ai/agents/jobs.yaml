@@ -1,9 +1,13 @@
-# Ingest worker (D78, D79). Go must use the same stream and channel names.
+# Ingest worker (D78, D79) and interview finisher (D112, D113).
+# Go must use the same stream and channel names.
 stream: jobs:ingest
 group: agents
 results_stream: jobs:ingest:results
 dead_letter_stream: jobs:ingest:dead
 events_channel: "events:job:{job_id}"
+finish_stream: interviews:finish # agents only: interviews waiting for their report
+interview_results_stream: interviews:results
+interview_events_channel: "events:interview:{interview_id}"
 stream_maxlen: 10000 # approximate cap on the streams the worker adds to
 block_ms: 5000 # how long one XREADGROUP waits for a job
 reclaim_idle_ms: 300000 # 5 min: a job pending this long is taken over (D79)

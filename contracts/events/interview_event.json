@@ -1,0 +1,131 @@
+{
+  "$comment": "Generated from ai/agents (agents/scripts/export_contracts.py). Don't edit.",
+  "$defs": {
+    "ReportDelayed": {
+      "additionalProperties": false,
+      "description": "The gateway's daily limit (D37): the report is retried at retry_at.",
+      "properties": {
+        "interview_id": {
+          "format": "uuid",
+          "title": "Interview Id",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "type": {
+          "const": "report_delayed",
+          "default": "report_delayed",
+          "title": "Type",
+          "type": "string"
+        },
+        "retry_at": {
+          "format": "date-time",
+          "title": "Retry At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interview_id",
+        "at",
+        "type",
+        "retry_at"
+      ],
+      "title": "ReportDelayed",
+      "type": "object"
+    },
+    "ReportFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "interview_id": {
+          "format": "uuid",
+          "title": "Interview Id",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "type": {
+          "const": "report_failed",
+          "default": "report_failed",
+          "title": "Type",
+          "type": "string"
+        },
+        "error": {
+          "title": "Error",
+          "type": "string"
+        },
+        "attempt": {
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "dead": {
+          "title": "Dead",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "interview_id",
+        "at",
+        "type",
+        "error",
+        "attempt",
+        "dead"
+      ],
+      "title": "ReportFailed",
+      "type": "object"
+    },
+    "ReportReady": {
+      "additionalProperties": false,
+      "description": "Fetch it with GetReport.",
+      "properties": {
+        "interview_id": {
+          "format": "uuid",
+          "title": "Interview Id",
+          "type": "string"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "type": {
+          "const": "report_ready",
+          "default": "report_ready",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "interview_id",
+        "at",
+        "type"
+      ],
+      "title": "ReportReady",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "report_delayed": "#/$defs/ReportDelayed",
+      "report_failed": "#/$defs/ReportFailed",
+      "report_ready": "#/$defs/ReportReady"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ReportReady"
+    },
+    {
+      "$ref": "#/$defs/ReportDelayed"
+    },
+    {
+      "$ref": "#/$defs/ReportFailed"
+    }
+  ]
+}

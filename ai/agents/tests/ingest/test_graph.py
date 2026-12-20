@@ -1,6 +1,6 @@
 import pytest
 
-from agents.graph import IngestDeps, build_ingest_graph
+from agents.graph.ingest import IngestDeps, build_ingest_graph
 from agents.rag.chunking.chunker import Chunk
 from agents.rag.config import load_rag_config
 from agents.rag.storage.store import PgVectorStore

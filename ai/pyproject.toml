@@ -23,4 +23,6 @@ select = ["E", "F", "I", "B", "UP", "S", "SIM"]
 [tool.pytest]
 testpaths = ["common/tests", "gateway/tests", "agents/tests"]
 addopts = ["--import-mode=importlib"]
+# Shared test helpers, such as interview_fakes, import by name.
+pythonpath = ["agents/tests"]
 strict = true

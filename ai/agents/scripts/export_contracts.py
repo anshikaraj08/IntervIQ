@@ -1,14 +1,17 @@
-"""Write the job and event schemas to contracts/ as JSON Schema (D77).
+"""Write the agents contracts: job and event JSON Schemas (D77) and the OpenAPI spec.
 
-Run from ai/ after changing agents/jobs/messages.py:
+Run from ai/ after changing agents/jobs/messages.py or an endpoint in agents/server.py:
     uv run python agents/scripts/export_contracts.py
-A test fails while the files and the models disagree.
+A test fails while the files and the code disagree.
 """
 
 import json
 from pathlib import Path
 
-from agents.jobs.messages import IngestJob, job_event
+import yaml
+
+from agents.jobs.messages import IngestJob, interview_event, job_event
+from agents.server import app
 
 CONTRACTS = Path(__file__).resolve().parents[3] / "contracts"
 NOTE = "Generated from ai/agents (agents/scripts/export_contracts.py). Don't edit."
@@ -20,11 +23,17 @@ def render() -> dict[Path, str]:
         CONTRACTS / "events/job_event.json": job_event.json_schema(
             mode="serialization"
         ),
+        CONTRACTS / "events/interview_event.json": interview_event.json_schema(
+            mode="serialization"
+        ),
     }
-    return {
+    files = {
         path: json.dumps({"$comment": NOTE, **schema}, indent=2) + "\n"
         for path, schema in schemas.items()
     }
+    spec = yaml.safe_dump(app.openapi(), sort_keys=False, allow_unicode=True)
+    files[CONTRACTS / "openapi/agents.yaml"] = f"# {NOTE}\n{spec}"
+    return files
 
 
 if __name__ == "__main__":

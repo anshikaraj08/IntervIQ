@@ -3,12 +3,12 @@
 import operator
 from typing import Annotated, Literal, TypedDict
 
-from .ingest.profile import RepoProfile
-from .interview.evaluator import Evaluation
-from .interview.interviewer import Action, Speaker
-from .interview.plan import Plan
-from .interview.report import Report
-from .platform.prompts import Difficulty
+from ..ingest.profile import RepoProfile
+from ..interview.evaluator import Evaluation
+from ..interview.interviewer import Action, Speaker
+from ..interview.plan import Plan
+from ..interview.report import Report
+from ..platform.prompts import Difficulty
 
 TurnKind = Literal["question", "follow_up", "answer", "closing"]
 

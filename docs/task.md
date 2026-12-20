@@ -110,7 +110,7 @@ Built in parallel with Phase 4 by a teammate (D74). The Report agent reads the E
 - [x] Make the output match the `reports` and `report_suggestions` tables (`Report` and `Suggestion` models)
 - **Done when:** the terminal interview ends with a report like that. Passed 16 Dec 2026: a 2-topic interview ended with overall 31, architecture 62, security 0, 3 strengths and 5 suggestions, all with valid file and line ranges; 22,983 tokens in total (report 2,263)
 
-### AI Phase 6: service integration (Redis and HTTP)
+### AI Phase 6: service integration (Redis and HTTP) ✅ (2026-12-20)
 The ingest half (Redis, contracts for jobs and events, worker, publisher, tests) is built now, alongside Phase 4 (D75). The interview endpoints and the evaluator queue wait for Phase 4.
 - [x] **Decide:** Redis client and server: redis-py + Valkey (D76)
 - [x] **Decide:** schemas: Pydantic models exported to JSON Schema in `contracts/`, with a drift test (D77)
@@ -123,10 +123,11 @@ The ingest half (Redis, contracts for jobs and events, worker, publisher, tests)
 - [x] Write the ingest worker: XREADGROUP, validate the job, read the clone at `<workspace>/<repo_id>/<commit_sha>` (D100), run the ingest graph under a per-commit advisory lock (D107), XACK; XAUTOCLAIM and the dead-letter stream (D79)
 - [x] Add integration tests against a real Valkey
 - After Phase 4: `contracts/openapi/agents.yaml`, the internal HTTP API (StartInterview, SubmitTurn, GetReport, SSE), question-token events, and the evaluator queue below
-- [ ] After merging `upstream/main`: move `graph.py`, `state.py` and the interview graph into `agents/graph/` and fix every import, on a `refactor/` branch (D103)
-- [ ] Write the internal HTTP API: StartInterview, SubmitTurn and GetReport, with SSE streaming
-- [ ] Queue evaluator calls that hit the daily limit (the gateway's "daily limit, retry after" error) on a Redis Stream, and run them once the limit resets (D37)
-- **Done when:** a job added by hand to the stream is ingested, and its events show up on pub/sub.
+- [x] After merging `upstream/main`: move `graph.py`, `state.py` and the interview graph into `agents/graph/` and fix every import, on a `refactor/` branch (D103). Split by graph: `graph/ingest.py`, `graph/interview.py`, `graph/state.py`, empty `__init__.py` (D111)
+- [x] **Decide:** report in the background with an event (D112), daily-limit retry from the checkpoint (D113), two processes (D114), no auth on the internal API (D115)
+- [x] Write the internal HTTP API: StartInterview, SubmitTurn and GetReport, with SSE streaming. `agents/server.py` (`python -m agents.server`): `POST /interviews`, `POST /interviews/{id}/turns`, `GET /interviews/{id}/report`, plus `POST /interviews/{id}/retry` for a run that failed part way. SSE events `delta`, `done` (`ended`), `error`. Spec in `contracts/openapi/agents.yaml` (drift test). Unit-tested on the real interview graph with fakes
+- [x] Queue evaluator calls that hit the daily limit (the gateway's "daily limit, retry after" error) on a Redis Stream, and run them once the limit resets (D37). Written: `agents/jobs/finisher.py` writes every report from the `interviews:finish` stream and re-queues with `retry_at` on a 429 (D112, D113); events `report_ready` / `report_delayed` / `report_failed` in `contracts/events/interview_event.json`. Tested against a real Valkey (`tests/jobs/test_finisher.py`)
+- **Done when:** a job added by hand to the stream is ingested, and its events show up on pub/sub. Passed 20 Dec 2026: a job for a copy of `ai/common` was ingested (26 chunks, 3 modules, 4,959 analyzer tokens); `ingest_started` through `succeeded` arrived on `events:job:<id>`, the result was on `jobs:ingest:results`, and nothing was left pending
 
 ### AI Phase 7: voice
 - [ ] **Decide:** STT engine (faster-whisper, whisper.cpp, Vosk or Groq) and TTS engine (Piper, Kokoro, XTTS or Groq)
