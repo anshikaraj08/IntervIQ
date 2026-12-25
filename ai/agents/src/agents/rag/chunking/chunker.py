@@ -2,11 +2,12 @@
 
 Python, JS, TS, Go and Java are parsed with tree-sitter into one chunk per
 function or class. Code outside any symbol, symbols longer than max_lines, and
-every other file are cut into overlapping line windows. Parsing never runs
-repo code.
+every other file are cut into overlapping line windows. A chunk over max_chars
+(long lines, such as tables or minified code) is split again until it fits (D129).
+Parsing never runs repo code.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 
@@ -98,7 +99,7 @@ def chunk_source(path: str, source: bytes, limits: ChunkerLimits) -> list[Chunk]
         covered = max(covered, end)
     for s, e in _windows(lines, covered + 1, len(lines) - 1, limits):
         chunks.append(_chunk(path, lines, s, e, language))
-    return chunks
+    return [part for c in chunks for part in _fit(c, limits.max_chars)]
 
 
 @cache
@@ -164,3 +165,24 @@ def _chunk(
 ) -> Chunk:
     text = "\n".join(lines[start : end + 1])
     return Chunk(path, start + 1, end + 1, text, language, symbol)
+
+
+def _fit(chunk: Chunk, max_chars: int) -> list[Chunk]:
+    """`chunk` as consecutive pieces of at most max_chars; a longer line is cut."""
+    if len(chunk.text) <= max_chars:
+        return [chunk]
+    parts: list[Chunk] = []
+    pieces: list[str] = []
+    first = last = chunk.start_line
+    for row, line in enumerate(chunk.text.split("\n"), start=chunk.start_line):
+        for i in range(0, max(len(line), 1), max_chars):
+            piece = line[i : i + max_chars]
+            if pieces and sum(map(len, pieces)) + len(pieces) + len(piece) > max_chars:
+                text = "\n".join(pieces)
+                parts.append(replace(chunk, start_line=first, end_line=last, text=text))
+                pieces, first = [], row
+            pieces.append(piece)
+            last = row
+    text = "\n".join(pieces)
+    parts.append(replace(chunk, start_line=first, end_line=last, text=text))
+    return parts

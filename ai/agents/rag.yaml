@@ -34,6 +34,9 @@ files:
 chunker:
   max_lines: 50
   overlap_lines: 5
+  # D129: a chunk over this is split again (long table rows, minified code). Well under the
+  # gateway's 20000-char /embed limit, and closer to the embedder's 512-token window.
+  max_chars: 8000
 
 embed:
   batch_size: 64

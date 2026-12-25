@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from agents.rag.chunking.chunker import chunk_file, chunk_source
 from agents.rag.config import ChunkerLimits, load_rag_config
 
-LIMITS = ChunkerLimits(max_lines=10, overlap_lines=2)
+LIMITS = ChunkerLimits(max_lines=10, overlap_lines=2, max_chars=1000)
 
 
 def _spans(chunks):
@@ -95,8 +95,23 @@ def test_chunk_file_reads_relative_path(tmp_path):
 
 def test_overlap_must_be_below_max_lines():
     with pytest.raises(ValidationError):
-        ChunkerLimits(max_lines=5, overlap_lines=5)
+        ChunkerLimits(max_lines=5, overlap_lines=5, max_chars=1000)
 
 
 def test_rag_yaml_has_chunker_limits():
     assert load_rag_config().chunker.max_lines > load_rag_config().chunker.overlap_lines
+
+
+def test_long_lines_are_split_to_max_chars_without_losing_text():
+    limits = ChunkerLimits(max_lines=10, overlap_lines=2, max_chars=50)
+    rows = ["| " + "x" * 30, "| " + "y" * 30, "z" * 120, "end"]
+    chunks = chunk_source("docs/table.md", "\n".join(rows).encode(), limits)
+    assert all(len(c.text) <= 50 for c in chunks)
+    assert "".join(c.text.replace("\n", "") for c in chunks) == "".join(rows)
+    assert [(c.start_line, c.end_line) for c in chunks] == [
+        (1, 1),
+        (2, 2),
+        (3, 3),
+        (3, 3),
+        (3, 4),
+    ]

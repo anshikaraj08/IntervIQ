@@ -23,6 +23,7 @@ class FileLimits(_Config):
 class ChunkerLimits(_Config):
     max_lines: int = Field(gt=0)
     overlap_lines: int = Field(ge=0)
+    max_chars: int = Field(gt=0)  # D129: stays under the gateway's embed limit
 
     @model_validator(mode="after")
     def _overlap_below_max(self) -> "ChunkerLimits":
