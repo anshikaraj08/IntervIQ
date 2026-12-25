@@ -82,6 +82,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /transcribe:
+    post:
+      summary: Transcribe
+      description: The body is the audio itself, in any format ffmpeg reads (D120).
+      operationId: transcribe_transcribe_post
+      requestBody:
+        content:
+          audio/*:
+            schema:
+              type: string
+              format: binary
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranscribeResponse'
+  /speak:
+    post:
+      summary: Speak
+      operationId: speak_speak_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpeakRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            audio/wav: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
 components:
   schemas:
     ChatMessage:
@@ -216,6 +256,30 @@ components:
       - name
       - schema
       title: JsonSchema
+    SpeakRequest:
+      properties:
+        text:
+          type: string
+          minLength: 1
+          title: Text
+      additionalProperties: false
+      type: object
+      required:
+      - text
+      title: SpeakRequest
+    TranscribeResponse:
+      properties:
+        text:
+          type: string
+          title: Text
+        duration_s:
+          type: number
+          title: Duration S
+      type: object
+      required:
+      - text
+      - duration_s
+      title: TranscribeResponse
     ValidationError:
       properties:
         loc:

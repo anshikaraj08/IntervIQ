@@ -129,27 +129,29 @@ The ingest half (Redis, contracts for jobs and events, worker, publisher, tests)
 - [x] Queue evaluator calls that hit the daily limit (the gateway's "daily limit, retry after" error) on a Redis Stream, and run them once the limit resets (D37). Written: `agents/jobs/finisher.py` writes every report from the `interviews:finish` stream and re-queues with `retry_at` on a 429 (D112, D113); events `report_ready` / `report_delayed` / `report_failed` in `contracts/events/interview_event.json`. Tested against a real Valkey (`tests/jobs/test_finisher.py`)
 - **Done when:** a job added by hand to the stream is ingested, and its events show up on pub/sub. Passed 20 Dec 2026: a job for a copy of `ai/common` was ingested (26 chunks, 3 modules, 4,959 analyzer tokens); `ingest_started` through `succeeded` arrived on `events:job:<id>`, the result was on `jobs:ingest:results`, and nothing was left pending
 
-### AI Phase 7: voice
-- [ ] **Decide:** STT engine (faster-whisper, whisper.cpp, Vosk or Groq) and TTS engine (Piper, Kokoro, XTTS or Groq)
-- [ ] Write the STT adapter (`transcribe()`) and the TTS adapter (`speak()`)
-- **Done when:** an audio file is transcribed and a question is spoken, both through the gateway.
+### AI Phase 7: voice ✅ (2026-12-25)
+- [x] **Decide:** STT engine and TTS engine: local faster-whisper `small.en` (D117) and local Piper `en_US-lessac-medium` (D118), GPL accepted (D119); raw-body `/transcribe` and JSON `/speak` (D120)
+- [x] Write the STT adapter (`transcribe()`) and the TTS adapter (`speak()`). `gateway/adapters/stt.py` (faster-whisper, loaded at startup; PyAV decodes any format to 16 kHz and stops past `max_audio_s`, so a small file can't expand into gigabytes) and `adapters/tts.py` (Piper, WAV out; the voice is downloaded once, since Piper's downloader has no timeout). Roles `stt` and `tts` in `models.yaml`; `POST /transcribe` (raw body) and `POST /speak` (D120); health reports both. Unit-tested with stub models
+- **Done when:** an audio file is transcribed and a question is spoken, both through the gateway. Passed 25 Dec 2026: `/speak` read an interview question (197 KB WAV, ~1.7-3.5 s), and `/transcribe` returned it word for word from both the WAV and an Opus/WebM copy; garbage audio got 422 `invalid_audio`
 
-### AI Phase 8: scheduling, quality and observability
-- [ ] Add the hardware profile (detects GPU and VRAM) and presets in `hardware-profiles/`. With no local LLM (D17) this may not be needed: check with Akshat before Phase 8
-- [ ] Add the GPU scheduler (priority queue where a live interview turn beats ingest; loads and unloads models). Same check as above (D17)
-- [ ] Add evals (`evals/`) to measure question quality and grading consistency
+### AI Phase 8: quality and observability ✅ (2026-12-25)
+- [x] ~~Add the hardware profile and the GPU scheduler~~: dropped, no GPU (D17); a slower live turn during an ingest is accepted (D121)
+- [x] **Decide:** what the evals measure: a `judge` role scores questions, and repeated Evaluator runs measure grading consistency (D122); judge model `qwen/qwen3.8-27b` (D123, superseded by D127); ~35k tokens per run (D124)
+- [x] Add evals (`evals/`) to measure question quality and grading consistency. `agents/scripts/run_evals.py` runs the retrieval eval, a fresh 3-topic plan, 3 follow-up cases and the `judge` (`agents/evals.py`, prompts `judge_*.md`), then grades 4 recorded answers 3 times each against bands; cases in `agents/evals/interview.yaml`. Unit-tested with stubs
+- [x] Fix found on the first eval run: ingest failed with a 413 because `docs/decision.md`'s long rows made a 22k-char chunk. Chunks are now also capped at `max_chars: 8000` (D129)
 - [x] Add structured logs, request IDs and global error handling to the Python services (`ai/common`, D60–D63)
-- [ ] **Decide:** observability tools for metrics and LLM traces (logs are done: D60)
-- [ ] Add LLM tracing
-- **Done when:** an ingest running during an interview doesn't slow down interview turns, and the evals run in one command.
+- [x] **Decide:** observability tools for metrics and LLM traces: Arize Phoenix over OpenTelemetry (D125), metadata only (D126)
+- [x] Add LLM tracing. `gateway/tracing.py`: a span per chat, stream, embed, transcribe and speak call with role, model, fallback, tokens, sizes and request id (D126), exported over OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; Phoenix in `infra/compose.yaml` without auth (D128). Unit-tested with an in-memory exporter
+- **Done when:** the evals run in one command, and model calls show up as traces in Phoenix (D121). Passed 25 Dec 2026: one `run_evals.py ..` run used 34,614 tokens (planner 9,808, interviewer 2,417, judge 3,976, evaluator 18,413). Questions averaged 4.44/5 over 6 (lowest 4.0). Grading put 12/12 runs in band, mean stdev 2.2. Retrieval MRR 0.71. Phoenix received spans for every role with no prompt text
 
 ### AI Phase 9: improve AI performance (after Phase 8)
-Retrieval on pgvector scores MRR 0.75 on `agents/evals/retrieval.yaml` (D72, D73): two cases find the right file but rank its header chunk above the function, and "how is the retry-after header read" comes 2nd. Measure every change with `agents/scripts/eval_retrieval.py` on a tree without `teaching/`.
+Retrieval on pgvector scores MRR 0.75 on `agents/evals/retrieval.yaml` (D72, D73), and 0.71 on the full tree on 25 Dec 2026 (with `teaching/` gone and the 8000-char cap, D129; "how are vector and keyword search results merged" and "how is a source file split" now miss, their file's header chunk ranking first): two cases find the right file but rank its header chunk above the function, and "how is the retry-after header read" comes 2nd. Measure every change with `agents/scripts/eval_retrieval.py` on a tree without `teaching/`.
 - [ ] **Decide:** add a reranker (cross-encoder such as `bge-reranker-base`, ~280 MB) in the gateway behind a `POST /rerank` endpoint, run on the top fused candidates. Test it in a scratch script first. Upstream rejected it in D57 as a second model and slower (~1-3 s per search on CPU)
 - [ ] **Decide:** real BM25 for the keyword half (Postgres extension such as ParadeDB `pg_search`, so a different Postgres image) instead of `ts_rank`. Length-normalized `ts_rank` (normalization 1) only reached MRR 0.75
 - [ ] **Decide:** a stronger embedding model (such as `bge-base`): better vectors, ~3× slower on CPU, every repo re-ingested
 - [ ] Rank a file's header chunk (docstring and imports, no symbol) below its functions, or embed it differently, and measure
 - [ ] The Interviewer moves to the next topic when the candidate is stuck (D106): after "I don't know" or an empty answer it still used both follow-ups (first live run, 16 Dec 2026), though its prompt says to move on after one hint
+- [ ] Tune STT speed: on `ANSHIKA` a 4.5 s answer takes 6-9 s to transcribe with `beam_size` 5 (first live run, 25 Dec 2026). Options to measure: `beam_size` 1, `cpu_threads`, `base.en` (D117)
 - [ ] Then run a fresh text interview with real answers (`interview_local.py`) and check it stays under 40k tokens (D106)
 - [ ] Note: another vector database (Qdrant, FAISS) does not help ranking: pgvector search is already exact, and FAISS has no keyword search or commit filter. Qdrant's built-in BM25 equals the `pg_search` option above
 - **Done when:** MRR on the retrieval eval is at or above 0.80, with search latency still acceptable for live interview turns.

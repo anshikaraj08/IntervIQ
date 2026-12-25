@@ -1,4 +1,5 @@
-# Local services: Postgres (app + vector databases) and Valkey (job queue, events). Run from the repo root:
+# Local services: Postgres (app + vector databases), Valkey (job queue, events) and Phoenix (LLM traces).
+# Run from the repo root:
 #   docker compose -f infra/compose.yaml --env-file .env up -d
 services:
   postgres:
@@ -34,6 +35,21 @@ services:
       interval: 5s
       retries: 10
 
+  phoenix:
+    # Arize Phoenix: LLM traces and their metrics, sent by the gateway over OTLP/HTTP (D125).
+    # UI and OTLP endpoint on http://127.0.0.1:6006 (set OTEL_EXPORTER_OTLP_ENDPOINT to it).
+    image: arizephoenix/phoenix:version-23.3.0-nonroot
+    environment:
+      PHOENIX_WORKING_DIR: /home/nonroot/phoenix
+      # D128: no login. The port is published on 127.0.0.1 only, and spans hold metadata only (D126).
+      PHOENIX_ENABLE_AUTH: "false"
+    ports:
+      - "127.0.0.1:${PHOENIX_PORT:-6006}:6006"
+    volumes:
+      # Mounted on the image's own home folder, so the volume belongs to its non-root user.
+      - phoenixdata:/home/nonroot
+
 volumes:
   pgdata:
   valkeydata:
+  phoenixdata:

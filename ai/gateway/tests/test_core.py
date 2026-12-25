@@ -6,6 +6,8 @@ from pydantic import BaseModel, ValidationError
 
 from gateway.adapters.embed import Embedder
 from gateway.adapters.llm import Completion
+from gateway.adapters.stt import Transcriber
+from gateway.adapters.tts import Speaker
 from gateway.core import Gateway
 from gateway.errors import GatewayError
 from gateway.registry import load_registry
@@ -44,20 +46,38 @@ def registry(monkeypatch):
     return load_registry(MODELS_FILE)
 
 
-def make_gateway(registry, llm):
+def make_gateway(registry, llm, tmp_path):
+    voice = tmp_path / f"{registry.tts.voice}.onnx"
+    voice.touch()
+    tts = registry.tts.model_copy(update={"voices_dir": tmp_path})
     return Gateway(
         registry,
         llm=llm,
         embedder=Embedder(registry.embedder, loader=lambda *a, **k: FakeModel()),
+        transcriber=Transcriber(registry.stt, loader=lambda *a, **k: object()),
+        speaker=Speaker(tts, loader=lambda path: object()),
     )
 
 
 def test_registry_loads_every_role(registry):
-    roles = {"interviewer", "analyzer", "planner", "evaluator", "summarizer", "report"}
+    roles = {
+        "interviewer",
+        "analyzer",
+        "planner",
+        "evaluator",
+        "summarizer",
+        "report",
+        "judge",
+    }
     assert set(registry.llm) == roles
     assert registry.role("interviewer").api_key_env == "GROQ_API_KEY"
     with pytest.raises(ValueError, match="unknown LLM role"):
         registry.role("nope")
+    assert registry.stt.model == "small.en"
+    # voices_dir is relative to models.yaml: ai/gateway/../../data/models/piper
+    assert registry.tts.voices_dir.resolve() == (
+        MODELS_FILE.parents[2] / "data/models/piper"
+    )
 
 
 def test_registry_fails_without_keys(monkeypatch):
@@ -76,9 +96,9 @@ def test_registry_rejects_unknown_fields(tmp_path, monkeypatch):
         load_registry(bad)
 
 
-async def test_chat_json_retries_once_with_the_error(registry):
+async def test_chat_json_retries_once_with_the_error(registry, tmp_path):
     llm = FakeLLM("not json", '{"score": 7}')
-    value, completion = await make_gateway(registry, llm).chat_json(
+    value, completion = await make_gateway(registry, llm, tmp_path).chat_json(
         "evaluator", [{"role": "user", "content": "q"}], Score
     )
     assert value == Score(score=7)
@@ -87,17 +107,19 @@ async def test_chat_json_retries_once_with_the_error(registry):
     assert params["response_format"]["json_schema"]["name"] == "Score"
 
 
-async def test_chat_json_gives_up_after_second_bad_reply(registry):
+async def test_chat_json_gives_up_after_second_bad_reply(registry, tmp_path):
     llm = FakeLLM("{}", "{}")
     with pytest.raises(GatewayError):
-        await make_gateway(registry, llm).chat_json(
+        await make_gateway(registry, llm, tmp_path).chat_json(
             "evaluator", [{"role": "user", "content": "q"}], Score
         )
 
 
-async def test_embed_and_health(registry):
-    gateway = make_gateway(registry, FakeLLM())
-    assert gateway.health()["status"] == "degraded"  # embedder not loaded yet
+async def test_embed_and_health(registry, tmp_path):
+    gateway = make_gateway(registry, FakeLLM(), tmp_path)
+    health = gateway.health()
+    assert health["status"] == "degraded"  # nothing loaded yet
+    assert not health["stt_loaded"] and not health["tts_loaded"]
     with pytest.raises(GatewayError):
         await gateway.embed(["x"])
     await gateway.start()

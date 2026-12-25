@@ -39,6 +39,8 @@ EXPECTED = {
         "max_strengths",
         "max_suggestions",
     },
+    "judge_system": set(),
+    "judge_user": {"difficulty", "style", "topic", "code", "answer", "question"},
 }
 
 
