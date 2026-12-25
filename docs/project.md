@@ -23,11 +23,11 @@ Inspiration: [AienTech/dossier](https://github.com/AienTech/dossier) (AGPL, so b
 | 2 | **Go backend** | REST API (`/api/repos`, `/api/interviews`, `/api/reports`); session manager (state machine, one turn at a time); WebSocket hub (one socket per session); history and report service; repo fetcher (validates the URL, enforces size limits, clones into `data/workspace`); job producer (XADD to a Redis Stream, job status kept in Postgres); voice relay (calls the gateway's `transcribe()` and `speak()`) |
 | 3 | **Redis** | Job queue on Redis Streams (consumer group, retries, dead-letter stream); event bus over pub/sub (progress, question tokens, status); session cache and turn lock; (LangGraph checkpoints live in Postgres, D82) |
 | 4 | **Python AI service** (LangGraph) | Ingest worker (XREADGROUP, XACK when done); internal HTTP API (StartInterview, SubmitTurn, GetReport, streaming over SSE); event publisher. Agents: Ingest → Analyzer → Planner → Interviewer ⇄ Evaluator (loop) → Report, all sharing one state (repo, profile, plan, transcript, evaluations). RAG module: file filter, tree-sitter chunker, embed pipeline, retriever (hybrid: vector + keyword, D51) |
-| 5 | **Model Gateway** (Python) | One interface: `chat()`, `stream()`, `embed()`, `transcribe()`, `speak()`, `health()`. A model registry (`models.yaml`) maps each role (interviewer, evaluator, planner, embedder, stt, tts) to a provider, model and params. A GPU scheduler and hardware profile detect GPU and VRAM, pick model sizes, load and unload models, and give a live interview turn priority over ingest. Adapters for LLM, embedding, STT, TTS and remote (optional) |
-| 6 | **Model runtimes** (*all open*) | LLM: Ollama, llama.cpp or vLLM. Embedding model: code-aware or general. STT: faster-whisper, whisper.cpp or Vosk. TTS: Piper, Kokoro or XTTS. Remote endpoint: optional, supplied by the user |
+| 5 | **Model Gateway** (Python) | One interface: `chat()`, `stream()`, `embed()`, `transcribe()`, `speak()`, `health()`. A model registry (`models.yaml`) maps each role (interviewer, evaluator, planner, embedder, stt, tts) to a provider, model and params. Every model call is traced to Phoenix over OpenTelemetry (D125). No GPU scheduler or hardware profile (D121). Adapters for LLM (Groq), embedding, STT and TTS |
+| 6 | **Model runtimes** | LLM: Groq (D17). Embedding model: local sentence-transformers (D15). STT: local faster-whisper `small.en` (D117). TTS: local Piper `en_US-lessac-medium` (D118). All run in-process in the gateway |
 
 Storage (local disk): **Postgres** with two databases on one server: the **app database** (only Go writes to it, D6) and the **vector database** (pgvector, only the agents service writes to it, D58), plus the **repo workspace** (cloned repos).
-Observability for every service: structured logs with request IDs are decided for Python (D60, D62); metrics and LLM traces are *open*.
+Observability for every service: structured logs with request IDs are decided for Python (D60, D62); LLM traces and metrics go to Arize Phoenix over OpenTelemetry (D125, D126).
 
 ### What changed from v1 to v2
 - Browser: **Next.js** (v1 was "Next.js or React, open").
@@ -71,7 +71,7 @@ IntervIQ/
   ai/             uv workspace root (D29): pyproject.toml (also holds the shared dev group, ruff and pytest config: D30, D31), uv.lock, .python-version (3.12), .venv (gitignored)
     common/       shared Python code, no dependencies (D63): src/common/{logs.py (logging, request id, error shape), asgi.py (request middleware)}
     agents/       Python LangGraph service (was apps/agents): src/agents/{ingest, interview, rag, platform} (plus `graph/` for the LangGraph graphs and state, D103: `ingest.py`, `interview.py`, `state.py`, D111), where rag/ has one folder per stage (D67): {loading, chunking, embedding, storage, ingestion, retrieval}/ plus config.py and errors.py; migrations/ (vector database, D66); tests/; evals/
-    gateway/      Python Model Gateway (was apps/gateway): src/gateway/{server.py, registry, scheduler, hardware, adapters/{llm,embed,stt,tts,remote}}; models.yaml; hardware-profiles/
+    gateway/      Python Model Gateway (was apps/gateway): src/gateway/{server.py, registry, tracing, adapters/{llm,embed,stt,tts}}; models.yaml
   contracts/      openapi/ (public.yaml, agents.yaml, gateway.yaml), jobs/ (Redis Streams schemas), events/ (pub/sub schemas)
   packages/contracts-py/   generated Python types (uv workspace member). It must move under ai/ (D29); where exactly is still open
   infra/          compose.yaml (Postgres + pgvector today), postgres/init/ (creates the vectors database and role), compose.gpu.yaml, runtimes/
@@ -125,11 +125,11 @@ The full log is in [decision.md](decision.md). In short, by date:
 - **Also 16 Dec 2026, Phase 5:** the Report agent reuses Phase 4's models where they are (D108). Report scores are means computed in code; the model writes only the summary, strengths and suggestions (D109). A suggestion's file and lines must fall inside a snippet the interview showed, or its file reference is dropped (D110).
 - **20 Dec 2026:** inside `agents/graph/` the code is split by graph: `ingest.py`, `interview.py` and `state.py`, with an empty `__init__.py`; importers name the module (D111). When an interview ends, SubmitTurn returns after the closing message and the report is written in the background from the `interviews:finish` stream, announced by a `report_ready` event (D112). On the gateway's daily limit the interview is queued again with `retry_at` and resumed from its checkpoint (D113). The agents service runs as two processes: the HTTP server (with the finisher) and the ingest worker (D114). The internal API has no auth and stays on the internal network (D115).
 - **21 Dec 2026:** Anshika's parallel Phase 6 branches (17 Dec) are not merged; PR #10 is the version that goes in (D116).
+- **25 Dec 2026, Phase 7:** voice runs locally in the gateway: STT is faster-whisper `small.en`, int8 on CPU (D117), and TTS is Piper with the `en_US-lessac-medium` voice (D118). Piper's GPL-3.0 license is accepted (D119). `POST /transcribe` takes the raw audio body (at most 10 MB and 120 s) and `POST /speak` takes `{text}` (at most 2000 chars) and returns WAV (D120).
+- **Also 25 Dec 2026, Phase 8:** no hardware profile and no scheduler: with no GPU, an ingest during an interview may slow live turns, and that is accepted (D121). Evals: a `judge` role (`qwen/qwen3.8-27b`, D127) scores the Planner's and Interviewer's questions, and the Evaluator grades recorded answers 3 times to measure consistency (D122), at ~35k tokens per run (D124). LLM traces go to a self-hosted Arize Phoenix over OpenTelemetry from the gateway (D125), metadata only, never prompt text (D126). Local Phoenix has no login: its port is on 127.0.0.1 only (D128). The chunker also caps chunks at 8000 chars, splitting longer ones (D129).
 
-The LLM part of the model-runtimes layer above is no longer used. The GPU scheduler and the hardware profile may not be needed: check before AI Phase 8.
+The LLM part of the model-runtimes layer above is no longer used. The GPU scheduler and the hardware profile are dropped (D121).
 
 ## Still open
 - Whether `contracts-py` is still needed now that schemas are Pydantic models exported to JSON Schema (D77), and if so, where it goes inside `ai/` (D29)
-- STT and TTS engines (local or Groq)
-- Observability tooling for metrics and LLM traces (logging is decided: D60)
 - The other open decisions from the claude.ai design doc (22 + 5 in total). Copy that list here to track them.
