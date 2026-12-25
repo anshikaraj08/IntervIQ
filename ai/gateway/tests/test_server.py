@@ -5,7 +5,13 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from gateway.adapters.llm import Completion, TextStream, Usage
-from gateway.errors import DailyLimitError, GatewayError, RequestTooLargeError
+from gateway.adapters.stt import Transcript
+from gateway.errors import (
+    DailyLimitError,
+    GatewayError,
+    InvalidAudioError,
+    RequestTooLargeError,
+)
 from gateway.server import create_app
 
 
@@ -18,7 +24,12 @@ class FakeGateway:
         self.chats = []
         self.closed = False
         limits = SimpleNamespace(max_texts=2, max_text_chars=10)
-        self.registry = SimpleNamespace(embedder=limits, llm={"planner": None})
+        self.registry = SimpleNamespace(
+            embedder=limits,
+            llm={"planner": None},
+            stt=SimpleNamespace(max_audio_bytes=8),
+            tts=SimpleNamespace(max_chars=5),
+        )
 
     async def chat(self, role, messages, json_schema=None):
         self.chats.append((role, messages, json_schema))
@@ -54,6 +65,14 @@ class FakeGateway:
         if self.fail:
             raise self.fail
         return np.array([[len(t), 1.0] for t in texts], dtype=np.float32)
+
+    async def transcribe(self, audio):
+        if self.fail:
+            raise self.fail
+        return Transcript(f"{len(audio)} bytes", 1.5)
+
+    async def speak(self, text):
+        return b"RIFF" + text.encode()
 
 
 def test_health_ok():
@@ -213,3 +232,36 @@ def test_chat_stream_errors_before_and_during_the_stream():
     events = _events(broken)
     assert [e for e, _ in events] == ["delta", "delta", "error"]
     assert '"code":"model_unavailable"' in events[-1][1]
+
+
+def _post_audio(content, content_type="audio/webm", gateway=None):
+    with TestClient(create_app(lambda: gateway or FakeGateway())) as client:
+        return client.post(
+            "/transcribe", content=content, headers={"Content-Type": content_type}
+        )
+
+
+def test_transcribe_takes_the_raw_audio_body():
+    response = _post_audio(b"abcd")
+    assert response.status_code == 200
+    assert response.json() == {"text": "4 bytes", "duration_s": 1.5}
+
+
+def test_transcribe_rejects_bad_audio_requests():
+    assert _error(_post_audio(b"abcd", "application/json")) == (
+        415,
+        "unsupported_media_type",
+    )
+    assert _error(_post_audio(b"x" * 9))[0] == 413
+    assert _error(_post_audio(b""))[0] == 422
+    broken = FakeGateway(fail=InvalidAudioError("audio could not be decoded"))
+    assert _error(_post_audio(b"abcd", gateway=broken)) == (422, "invalid_audio")
+
+
+def test_speak_returns_wav():
+    with TestClient(create_app(FakeGateway)) as client:
+        ok = client.post("/speak", json={"text": "Hi"})
+        assert ok.headers["content-type"] == "audio/wav"
+        assert ok.content == b"RIFFHi"
+        assert _error(client.post("/speak", json={"text": "toolong"}))[0] == 413
+        assert _error(client.post("/speak", json={"text": ""}))[0] == 422

@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -24,6 +24,7 @@ from common.logs import error_body, setup_logging
 from .core import Gateway
 from .errors import DailyLimitError, GatewayError
 from .registry import load_registry
+from .tracing import setup_tracing
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +68,15 @@ class ChatResponse(BaseModel):
     fallback: bool  # True when the role ran on its smaller fallback model (D20)
     prompt_tokens: int
     completion_tokens: int
+
+
+class SpeakRequest(_Request):
+    text: str = Field(min_length=1)
+
+
+class TranscribeResponse(BaseModel):
+    text: str
+    duration_s: float
 
 
 def create_app(make_gateway: Callable[[], Gateway]) -> FastAPI:
@@ -159,7 +169,54 @@ def create_app(make_gateway: Callable[[], Gateway]) -> FastAPI:
 
         return StreamingResponse(events(), media_type="text/event-stream")
 
+    @app.post(
+        "/transcribe",
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "audio/*": {"schema": {"type": "string", "format": "binary"}}
+                },
+            }
+        },
+    )
+    async def transcribe(request: Request) -> TranscribeResponse:
+        """The body is the audio itself, in any format ffmpeg reads (D120)."""
+        gateway = request.app.state.gateway
+        if not request.headers.get("content-type", "").startswith("audio/"):
+            raise HTTPException(415, "Content-Type must be audio/*")
+        audio = await _read_body(request, gateway.registry.stt.max_audio_bytes)
+        if not audio:
+            raise HTTPException(422, "audio is empty")
+        t = await gateway.transcribe(audio)
+        return TranscribeResponse(text=t.text, duration_s=t.duration_s)
+
+    @app.post(
+        "/speak",
+        response_class=Response,
+        responses={200: {"content": {"audio/wav": {}}}},
+    )
+    async def speak(body: SpeakRequest, request: Request) -> Response:
+        gateway = request.app.state.gateway
+        limit = gateway.registry.tts.max_chars
+        if len(body.text) > limit:
+            raise HTTPException(413, f"text is limited to {limit} chars")
+        return Response(await gateway.speak(body.text), media_type="audio/wav")
+
     return app
+
+
+async def _read_body(request: Request, limit: int) -> bytes:
+    """Read the body, stopping with 413 once it passes `limit` bytes."""
+    too_large = HTTPException(413, f"audio is limited to {limit} bytes")
+    if int(request.headers.get("content-length") or 0) > limit:
+        raise too_large
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            raise too_large
+    return bytes(body)
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -199,6 +256,7 @@ def _add_error_handlers(app: FastAPI) -> None:
 
 def _make_gateway() -> Gateway:
     setup_logging("gateway")  # at startup, not on import
+    setup_tracing("gateway")
     return Gateway(load_registry())
 
 

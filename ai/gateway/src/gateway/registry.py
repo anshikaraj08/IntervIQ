@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 MODELS_FILE_ENV = "GATEWAY_MODELS_FILE"
 _DEFAULT_MODELS_FILE = Path(__file__).resolve().parents[2] / "models.yaml"
@@ -41,10 +41,36 @@ class EmbedderRole(_Config):
     max_text_chars: int = Field(gt=0)
 
 
+class SttRole(_Config):
+    provider: Literal["faster-whisper"]
+    model: str
+    compute_type: str
+    beam_size: int = Field(gt=0)
+    vad_filter: bool
+    # Request limits for POST /transcribe (D120).
+    max_audio_bytes: int = Field(gt=0)
+    max_audio_s: float = Field(gt=0)
+
+
+class TtsRole(_Config):
+    provider: Literal["piper"]
+    voice: str = Field(pattern=r"^[a-z]{2,3}_[A-Z]{2}-\w+-\w+$")
+    voices_dir: Path
+    max_chars: int = Field(gt=0)  # request limit for POST /speak (D120)
+
+    @field_validator("voices_dir")
+    @classmethod
+    def _relative_to_models_file(cls, value: Path, info: ValidationInfo) -> Path:
+        base = (info.context or {}).get("base")
+        return base / value if base else value
+
+
 class Registry(_Config):
     groq: GroqSettings
     llm: dict[str, LLMRole]
     embedder: EmbedderRole
+    stt: SttRole
+    tts: TtsRole
 
     def role(self, name: str) -> LLMRole:
         try:
@@ -56,7 +82,10 @@ class Registry(_Config):
 def load_registry(path: Path | None = None) -> Registry:
     """Load and validate models.yaml. Fails fast if an API key env var is unset."""
     path = path or Path(os.environ.get(MODELS_FILE_ENV, _DEFAULT_MODELS_FILE))
-    registry = Registry.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    registry = Registry.model_validate(
+        yaml.safe_load(path.read_text(encoding="utf-8")),
+        context={"base": path.resolve().parent},
+    )
     missing = sorted(
         {
             r.api_key_env

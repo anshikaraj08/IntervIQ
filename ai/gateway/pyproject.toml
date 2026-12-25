@@ -4,9 +4,14 @@ version = "0.1.0"
 description = "IntervIQ Model Gateway: one interface to every model provider."
 requires-python = ">=3.12"
 dependencies = [
+    "av>=19.1.0",
     "common",
     "fastapi>=0.165.2",
+    "faster-whisper>=1.2.1",
     "groq>=1.7.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
+    "opentelemetry-sdk>=1.46.2",
+    "piper-tts>=1.9.2",
     "pyyaml>=6.0.4",
     "sentence-transformers>=6.3.0",
     "tiktoken>=0.14.0",

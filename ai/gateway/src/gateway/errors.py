@@ -32,3 +32,17 @@ class DailyLimitError(GatewayError):
         )
         self.role = role
         self.retry_at = retry_at
+
+
+class InvalidAudioError(GatewayError):
+    """The audio could not be decoded."""
+
+    status = 422
+    code = "invalid_audio"
+
+
+class AudioTooLongError(GatewayError):
+    """The audio is longer than the stt role's max_audio_s."""
+
+    status = 413
+    code = "audio_too_long"

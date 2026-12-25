@@ -53,6 +53,11 @@ llm:
     api_key_env: GROQ_API_KEY
     max_completion_tokens: 2048
     reasoning_effort: low
+  judge: # D122, D127: evals only; a different family from the question writer
+    provider: groq
+    model: qwen/qwen3.8-27b
+    api_key_env: GROQ_API_KEY
+    max_completion_tokens: 1024
 
 embedder: # D15, D22
   provider: sentence-transformers
@@ -60,3 +65,22 @@ embedder: # D15, D22
   batch_size: 32
   max_texts: 256
   max_text_chars: 20000
+
+stt: # D117: local, in-process, loaded once at startup
+  # Downloaded to the Hugging Face cache on first start. With HF_HUB_OFFLINE=1, fetch it once, from ai/:
+  #   HF_HUB_OFFLINE=0 uv run --no-sync python -c "from faster_whisper.utils import download_model; download_model('small.en')"
+  provider: faster-whisper
+  model: small.en
+  compute_type: int8
+  beam_size: 5
+  vad_filter: true # skips silence, so long pauses cost nothing
+  max_audio_bytes: 10485760 # D120: 10 MB
+  max_audio_s: 120
+
+tts: # D118, D119
+  provider: piper
+  voice: en_US-lessac-medium
+  # Relative to this file. Download the voice once, from ai/:
+  #   uv run --no-sync python -m piper_tts.download_voices en_US-lessac-medium --data-dir ../data/models/piper
+  voices_dir: ../../data/models/piper
+  max_chars: 2000 # D120
