@@ -1,0 +1,116 @@
+# Interview evals (D122, D124), run against the IntervIQ repo itself, from ai/:
+#   uv run --env-file ../.env python agents/scripts/run_evals.py ..
+# Snippets are copied here, so the cases survive line-number changes in the repo.
+
+# The Planner plans this interview fresh (no plan cache); the judge scores each question.
+plan:
+  difficulty: mid
+  areas: [architecture, security, performance]
+  topics: 3
+
+evaluator_runs: 3 # each graded answer is graded this many times
+
+topics:
+  budget:
+    area: performance
+    title: Waiting for the per-minute token budget
+    expected_points:
+      - acquire refills the bucket from elapsed time, then sleeps for exactly the missing tokens
+      - the lock makes concurrent callers wait in turn, so they can't both spend the same tokens
+      - a request bigger than the whole per-minute limit raises at once instead of waiting forever
+      - the limit and remaining tokens are corrected from Groq's rate-limit headers
+    question: How does the gateway decide how long a model call must wait before it is sent?
+    snippets:
+      - path: ai/gateway/src/gateway/budget.py
+        start_line: 26
+        end_line: 53
+        text: |
+          async def acquire(self, tokens: int) -> None:
+              async with self._lock:
+                  if self._limit is None:
+                      return
+                  if tokens > self._limit:
+                      raise RequestTooLargeError(
+                          f"request needs {tokens} tokens, limit is {self._limit}/min"
+                      )
+                  while (missing := tokens - self._refill()) > 0:
+                      await sleep(missing * 60 / self._limit)
+                  self._tokens -= tokens
+
+          def update(self, headers: Mapping[str, str]) -> None:
+              limit = headers.get("x-ratelimit-limit-tokens")
+              remaining = headers.get("x-ratelimit-remaining-tokens")
+              if limit is None or remaining is None:
+                  return
+              self._limit = int(limit)
+              self._tokens = float(remaining)
+              self._updated = monotonic()
+
+          def _refill(self) -> float:
+              now = monotonic()
+              self._tokens = min(
+                  self._limit, self._tokens + (now - self._updated) * self._limit / 60
+              )
+              self._updated = now
+              return self._tokens
+  indexable:
+    area: security
+    title: Which repo files may be indexed
+    expected_points:
+      - lstat looks at the link itself, so symlinks, devices and pipes are rejected by S_ISREG
+      - empty files and files over the size limit are skipped
+      - the resolved path must stay inside the repo root, blocking traversal out of the clone
+      - a zero byte in the first bytes marks a binary file, which is skipped
+    question: A submitted repo is untrusted. How does the ingest decide whether a file is safe to read and index?
+    snippets:
+      - path: ai/agents/src/agents/rag/loading/files.py
+        start_line: 58
+        end_line: 68
+        text: |
+          def _is_indexable(path: Path, root: Path, max_bytes: int) -> bool:
+              # lstat describes a symlink itself, so S_ISREG rejects links, devices and pipes.
+              info = path.lstat()
+              if not stat.S_ISREG(info.st_mode):
+                  return False
+              if info.st_size == 0 or info.st_size > max_bytes:
+                  return False
+              if not path.resolve().is_relative_to(root):
+                  return False
+              with path.open("rb") as f:
+                  return b"\0" not in f.read(_SNIFF_BYTES)
+
+# The Interviewer answers each of these with one follow-up left; the judge scores it.
+follow_ups:
+  - topic: budget
+    answer: It counts tokens and sleeps if there aren't enough left in the minute.
+  - topic: indexable
+    answer: It checks the file isn't too big and that it isn't binary, then reads it.
+  - topic: indexable
+    answer: >-
+      It uses lstat so a symlink is seen as a link and fails the regular-file check, skips
+      empty or oversized files, and makes sure the resolved path is still under the root.
+
+# Each answer is graded evaluator_runs times; its overall score should land in `band`.
+grading:
+  - topic: budget # strong
+    band: [70, 100]
+    answer: >-
+      acquire takes the lock so concurrent calls queue up, refills the bucket in _refill from
+      the time since the last update at limit/60 tokens per second, and sleeps exactly
+      missing * 60 / limit seconds until enough tokens exist. If one request needs more than
+      the whole per-minute limit it raises RequestTooLargeError right away, since waiting
+      would never help. update() resets the limit and remaining tokens from Groq's
+      x-ratelimit headers, so the local estimate is corrected after every call.
+  - topic: indexable # partial
+    band: [30, 65]
+    answer: >-
+      It skips files that are too large or empty and it reads the start of the file to
+      detect binaries. I think it also checks symlinks somehow, but I'm not sure how.
+  - topic: budget # wrong
+    band: [0, 35]
+    answer: >-
+      It sends the request and if Groq returns a 429 it just retries every second until it
+      works. There is no local counting of tokens.
+  - topic: indexable # no answer
+    band: [0, 15]
+    answer: I don't know.
